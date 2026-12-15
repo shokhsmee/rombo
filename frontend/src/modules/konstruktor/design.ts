@@ -3,9 +3,11 @@
 // (pieces, glass sizes, price) comes from the engine.
 
 export type Fill = "glass" | "panel" | "lambri";
-export type SashType = "turn" | "tilt" | "tilt_turn" | "door";
+export type SashType = "turn" | "tilt" | "tilt_turn" | "door" | "sliding";
+export type Slide = "center" | "left" | "right";
 export type Hinge = "left" | "right" | "top" | "bottom";
-export type Sash = { type: SashType; hinge: Hinge };
+/** `panels` and `slide` belong to a sliding sash: equal panels on rails, no impost between them. */
+export type Sash = { type: SashType; hinge?: Hinge; panels?: number; slide?: Slide };
 
 export type Leaf = { fill?: Fill; glass?: number | null; sash?: Sash | null };
 export type SplitCell = { split: "v" | "h"; sizes: number[]; cells: Cell[] };
@@ -21,6 +23,7 @@ export const SASH_LABEL: Record<SashType, string> = {
   tilt: "Fortochka",
   tilt_turn: "Burilma-qiyalama",
   door: "Eshik",
+  sliding: "Razdvijnoy",
 };
 export const FILL_LABEL: Record<Fill, string> = { glass: "Oyna", panel: "Panel", lambri: "Lambri" };
 
@@ -141,6 +144,42 @@ export function layout(d: Design): { leaves: LeafBox[]; imposts: ImpostLine[]; s
   return { leaves, imposts, splits };
 }
 
+/** A row of sizes along the width (v) or the height (h). Chains that would run into each other get their own row. */
+export type Chain = { start: number; sizes: number[]; row: number };
+
+export function dimChains(d: Design, dir: "v" | "h"): { chains: Chain[]; rows: number } {
+  const { leaves, splits } = layout(d);
+  const raw = splits.filter((s) => s.cell.split === dir).map((s) => ({ start: dir === "v" ? s.x : s.y, sizes: s.cell.sizes }));
+  if (dir === "v") {
+    leaves.filter((l) => l.cell.sash?.type === "sliding").forEach((l) => {
+      const n = l.cell.sash!.panels ?? 2;
+      raw.push({ start: l.x, sizes: Array.from({ length: n }, () => l.w / n) });
+    });
+  }
+  const len = (c: { sizes: number[] }) => c.sizes.reduce((a, b) => a + b, 0);
+  const chains: Chain[] = [];
+  let rows = 0;
+  raw.filter((c, i) => raw.findIndex((o) => Math.abs(o.start - c.start) < 0.5 && o.sizes.length === c.sizes.length
+    && o.sizes.every((s, j) => Math.abs(s - c.sizes[j]) < 0.5)) === i)
+    .sort((a, b) => len(a) - len(b) || a.start - b.start)
+    .forEach((c) => {
+      let row = 0;
+      while (chains.some((o) => o.row === row && c.start < o.start + len(o) - 0.5 && o.start < c.start + len(c) - 0.5)) row += 1;
+      rows = Math.max(rows, row + 1);
+      chains.push({ ...c, row });
+    });
+  return { chains, rows };
+}
+
+/** The rail of each sliding panel, left to right. Same rule as `rails()` in the engine. */
+export function railsOf(sash: Sash): number[] {
+  const n = sash.panels ?? 2;
+  if ((sash.slide ?? "center") === "center") return Array.from({ length: n }, (_, i) => Math.min(i, n - 1 - i) + 1);
+  return Array.from({ length: n }, (_, i) => (sash.slide === "left" ? i + 1 : n - i));
+}
+
+export const hasSliding = (d: Design) => layout(d).leaves.some((l) => l.cell.sash?.type === "sliding");
+
 // ------------------------------------------------------------------ templates
 
 const g = (sash?: Sash): Leaf => (sash ? { fill: "glass", sash } : { fill: "glass" });
@@ -157,6 +196,9 @@ export const TEMPLATES: Template[] = [
   { key: "balcony", label: "Balkon bloki", design: { w: 2100, h: 2150, root: { split: "v", sizes: [750, 1350], cells: [
     { fill: "glass", sash: { type: "door", hinge: "left" } },
     { split: "h", sizes: [1400, 750], cells: [{ split: "v", sizes: [675, 675], cells: [g(), g(tt())] }, { fill: "panel" }] }] } } },
+  { key: "sliding", label: "Razdvijnoy", design: { w: 3600, h: 2400, root: g({ type: "sliding", panels: 4, slide: "center" }) } },
+  { key: "sliding_top", label: "Razdvijnoy, tepasi gluxoy", design: { w: 5640, h: 4450, root: { split: "h", sizes: [1450, 3000], cells: [
+    { split: "v", sizes: [1880, 1880, 1880], cells: [g(), g(), g()] }, g({ type: "sliding", panels: 6, slide: "center" })] } } },
   { key: "door", label: "Eshik", design: { w: 900, h: 2100, root: { fill: "panel", sash: { type: "door", hinge: "left" } } } },
 ];
 

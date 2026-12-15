@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.konstruktor.engine import CutError, EngineError, Params, calculate, cut
+from apps.konstruktor.engine import CutError, EngineError, Params, calculate, cut, rails
 
 P = Params(frame_width=60, mullion_width=80, sash_width=76, weld_allowance=3, mullion_allowance=6,
            sash_overlap=8, glass_deduction_fixed=10, glass_deduction_sash=10)
@@ -88,3 +88,47 @@ def test_cut_too_long():
     with pytest.raises(CutError) as e:
         cut([{"length": 6800, "label": "Rom — chap"}], bar_length=6500)
     assert "xlistdan uzun" in e.value.message
+
+
+def newton(width, top=1450, bottom=3000, panels=6, slide="center"):
+    """The order of 15.12.2026: three fixed panes over six sliding panels."""
+    third = round(width / 3, 2)
+    return {"w": width, "h": top + bottom, "root": {"split": "h", "sizes": [top, bottom], "cells": [
+        {"split": "v", "sizes": [third, third, width - 2 * third], "cells": [{"fill": "glass"}] * 3},
+        {"fill": "glass", "sash": {"type": "sliding", "panels": panels, "slide": slide}}]}}
+
+
+def test_newton_opening():
+    res = calculate(newton(5640), P)
+    assert len(lengths(res, "mullion")) == 3  # 1 horizontal + 2 vertical, none between the panels
+    assert len(lengths(res, "sliding_sash")) == 24 and not lengths(res, "sash")
+    assert len(res.glass) == 9 and [g.get("panel") for g in res.glass[3:]] == [1, 2, 3, 4, 5, 6]
+    assert res.counts["sliding"] == 6
+    assert res.lengths_m["rail"] == pytest.approx(3 * 5.52)  # 3 rails over the 5640 − 2 × 60 opening
+    # (5520 + 2 × 8) / 6 = 922.67 wide, + 2 × 3 weld
+    assert max(p.length for p in res.pieces if p.role == "sliding_sash" and "yuqori" in p.label) == pytest.approx(928.667, abs=.01)
+
+
+def test_newton_order_area():
+    assert round(sum(calculate(newton(w), P).area_m2 for w in (5640, 4600, 4370)), 1) == 65.0
+
+
+def test_slide_overlap_widens_panels():
+    from dataclasses import replace
+
+    plain = calculate(newton(5640), P).cells[3]["sash_size"][0]
+    # 5 joints, the middle one meets on one rail: 4 overlaps of 30 mm shared by 6 panels
+    assert calculate(newton(5640), replace(P, slide_overlap=30)).cells[3]["sash_size"][0] == pytest.approx(plain + 20, abs=.11)
+
+
+def test_rails():
+    assert rails(6, "center") == [1, 2, 3, 3, 2, 1]
+    assert rails(3, "left") == [1, 2, 3] and rails(3, "right") == [3, 2, 1]
+
+
+@pytest.mark.parametrize("sash", [{"panels": 5, "slide": "center"}, {"panels": 1}, {"panels": 9, "slide": "left"},
+                                  {}, {"panels": "4"}, {"panels": 4, "slide": "up"}])
+def test_bad_sliding(sash):
+    with pytest.raises(EngineError) as e:
+        calculate({"w": 3000, "h": 2400, "root": {"sash": {"type": "sliding", **sash}}}, P)
+    assert e.value.path == "root"

@@ -82,6 +82,25 @@ export const CHAPTERS: GuideSection[] = [
         ],
       },
       {
+        h: "Razdvijnoy (suriladigan) tabaqalar",
+        text: "Katakni bosing va «Ochilishi» dan «Razdvijnoy» ni tanlang. Tabaqalar orasida impost bo'lmaydi.",
+        points: [
+          "«Tabaqalar» — 2 dan 8 gacha; «Ochilishi» — markazdan (faqat juft son), chapga yoki o'ngga.",
+          "Chizma tepasida ko'rinish yuqoridan: qaysi tabaqa qaysi relsda yurishi.",
+          "Tepasi gluxoy bo'lsa — «Razdvijnoy, tepasi gluxoy» shablonidan boshlang.",
+          "«Razdvijnoy ustamasi 0 mm» ogohlantirishi chiqsa, tabaqa va oyna eni taxminiy: Profil tizimida sex bergan sonni yozing.",
+        ],
+      },
+      {
+        h: "Chizma PDF",
+        text: "«Chizma PDF» tugmasi Loyiha kartasida (barcha konstruksiyalar) va konstruktorda (bittasi, saqlangandan keyin) bor.",
+        points: [
+          "Birinchi varaq — o'lchamli chizmalar, mijoz, manzil, m², tizim, oyna va profil rangi.",
+          "Keyingi betlar — nechta xlist kerakligi, kesish ro'yxati, oyna o'lchamlari va boshqa materiallar. Narx yozilmaydi.",
+          "Perfougol, rels, lift va etaj qatorlari bo'sh chiqadi — qo'lda to'ldiriladi.",
+        ],
+      },
+      {
         h: "4-qadam: qismlar o'lchami (impost)",
         text: "Kataklar orasidagi chiziq — impost. Uni bosing va qismlarning aniq o'lchamini yozing.",
         shot: {

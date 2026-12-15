@@ -1,6 +1,6 @@
 // The Loyiha's constructions as cards with their drawing; from here sales sends them to the hisob-kitob
 // and the workshop opens the cutting plan.
-import { Calculator, Copy, DraftingCompass, MoreHorizontal, Plus, Scissors, Trash2 } from "lucide-react";
+import { Calculator, Copy, DraftingCompass, FileDown, MoreHorizontal, Plus, Scissors, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useCan } from "@/auth/AuthProvider";
@@ -8,7 +8,7 @@ import { Button, Empty, IconButton, Menu } from "@/components/ui";
 import { fmtArea, fmtMoney } from "@/lib/format";
 import { notifyError, notifyOk } from "@/lib/notify";
 
-import { constructionsApi, useDuplicate, useFillCalc, useInvalidateProject, useProjectSummary } from "./api";
+import { constructionsApi, useDownloadDrawing, useDuplicate, useFillCalc, useInvalidateProject, useProjectSummary } from "./api";
 import { WindowDrawing } from "./WindowDrawing";
 
 export function ConstructionsPanel({ projectId, locked, canEditCalc }: { projectId: number; locked: boolean; canEditCalc: boolean }) {
@@ -19,6 +19,7 @@ export function ConstructionsPanel({ projectId, locked, canEditCalc }: { project
   const summary = useProjectSummary(projectId, rows.length > 0);
   const fill = useFillCalc(projectId);
   const duplicate = useDuplicate();
+  const pdf = useDownloadDrawing(projectId);
   const remove = constructionsApi.useRemove();
   const invalidate = useInvalidateProject();
   const editable = !locked;
@@ -46,6 +47,12 @@ export function ConstructionsPanel({ projectId, locked, canEditCalc }: { project
             onError: notifyError,
           })}>
             <Calculator className="size-4" strokeWidth={1.75} /> Hisob-kitobga o'tkazish
+          </Button>
+        )}
+        {rows.length > 0 && (
+          <Button variant="ghost" busy={pdf.isPending} onClick={() => pdf.mutate(undefined, { onError: notifyError })}
+            title="Chizma, kesish ro'yxati va oyna o'lchamlari bitta PDF faylda">
+            <FileDown className="size-4" strokeWidth={1.75} /> Chizma PDF
           </Button>
         )}
         {rows.length > 0 && (

@@ -51,11 +51,12 @@ class SystemSerializer(SystemListSerializer):
     class Meta(SystemListSerializer.Meta):
         fields = [*SystemListSerializer.Meta.fields, "price_list_id", "product_type_id", "kerf_mm", "trim_mm",
                   "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance", "sash_overlap",
-                  "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "junk_pct", "default_glass_id",
-                  "notes", "items", "updated_at"]
+                  "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "slide_overlap", "junk_pct",
+                  "default_glass_id", "notes", "items", "updated_at"]
         extra_kwargs = {f: {"min_value": 0} for f in (
             "kerf_mm", "trim_mm", "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance",
-            "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "junk_pct")}
+            "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
+            "slide_overlap", "junk_pct")}
 
 
 class ConstructionSerializer(serializers.ModelSerializer):

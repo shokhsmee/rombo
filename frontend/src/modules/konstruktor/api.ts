@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
 import { crudResource } from "@/lib/crud";
+import { download } from "@/lib/download";
 import type { RefShort } from "@/modules/projects/api";
 
 import type { Design } from "./design";
@@ -21,7 +22,7 @@ export type SystemListItem = {
 
 export const PARAMS = [
   "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance", "sash_overlap",
-  "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
+  "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "slide_overlap",
 ] as const;
 export type ParamKey = (typeof PARAMS)[number];
 
@@ -49,8 +50,8 @@ export type EngineCell = {
 };
 export type EngineResult = {
   w: number; h: number; area_m2: number; pieces: EnginePiece[];
-  glass: { cell: number; item: number | null; w: number; h: number; m2: number }[];
-  fills: { cell: number; fill: string; w: number; h: number; m2: number }[];
+  glass: { cell: number; panel?: number; item: number | null; w: number; h: number; m2: number }[];
+  fills: { cell: number; panel?: number; fill: string; w: number; h: number; m2: number }[];
   cells: EngineCell[]; counts: Record<string, number>; lengths_m: Record<string, number>;
 };
 
@@ -129,5 +130,13 @@ export function useDuplicate() {
   return useMutation({
     mutationFn: async (id: number) => (await api.post<Construction>(`/konstruktor/constructions/${id}/duplicate/`)).data,
     onSuccess: invalidate,
+  });
+}
+
+/** The drawing PDF with the workshop data: the whole Loyiha, or one construction. */
+export function useDownloadDrawing(projectId: number) {
+  return useMutation({
+    mutationFn: (constructionId?: number) =>
+      download(`/konstruktor/projects/${projectId}/drawing/`, { construction: constructionId }, "Chizma.pdf"),
   });
 }

@@ -9,11 +9,12 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from apps.chatter.services import event
-from apps.core.exceptions import Conflict, ValidationFailed
+from apps.core.exceptions import Conflict, NotFound, ValidationFailed
 from apps.core.models import assign_code
-from apps.konstruktor import engine
+from apps.konstruktor import drawing, engine
 from apps.konstruktor.models import (
     BAR_ROLES,
     LENGTH_ROLES,
@@ -29,7 +30,8 @@ from apps.projects.models import EDITABLE_STATUSES, ProjectStatus, round_sum
 
 ZERO = Decimal("0")
 PARAM_FIELDS = ("frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance",
-                "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance")
+                "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
+                "slide_overlap")
 
 
 # ------------------------------------------------------------------ profile systems
@@ -334,6 +336,42 @@ def project_entries(project) -> list[tuple[ProfileSystem, dict, int]]:
 
 def project_summary(project) -> dict:
     return price_lines(project_entries(project))
+
+
+def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, bytes]:
+    """(file name, PDF) with the drawings and the workshop data of the Loyiha, or of one construction."""
+    rows = list(project.constructions.filter(deleted_at__isnull=True).select_related("system"))
+    if construction_id is not None:
+        rows = [c for c in rows if c.pk == construction_id]
+        if not rows:
+            raise NotFound("Konstruksiya topilmadi")
+    if not rows:
+        raise ValidationFailed("Loyihada konstruksiya yo'q")
+    glass_ids = {g["item"] for c in rows for g in c.result["glass"] if g["item"]}
+    glass_names = dict(PriceListItem.objects.filter(pk__in=glass_ids).values_list("pk", "name"))
+    systems = {c.system_id: c.system for c in rows}
+    sliding = {c.system_id for c in rows if c.result["counts"].get("sliding")}
+    warnings = [f"«{s.name}» o'lchamlarini sex hali tasdiqlamagan — kesishdan oldin tekshiring."
+                for s in systems.values() if s.needs_check]
+    warnings += [f"«{s.name}»: razdvijnoy ustamasi 0 — tabaqa eni tabaqalar ustma-ust tushmasdan hisoblangan."
+                 for pk, s in systems.items() if pk in sliding and not s.slide_overlap]
+    area = sum((c.area_m2 * c.count for c in rows), ZERO)
+    data = drawing.SheetData(
+        number=project.code if construction_id is None else f"{project.code} · {rows[0].code}",
+        title=[("Loyiha", project.code), ("Mijoz", project.client.name), ("Manzil", project.object_address),
+               ("Sana", f"{timezone.localdate():%d.%m.%Y}"), ("Sotuvchi", str(project.manager or "")),
+               ("M²", f"{area:.2f}"), ("Tizim", ", ".join(s.name for s in systems.values()))],
+        specs=[("Oyna", project.glass or ", ".join(glass_names.values())), ("Profil rangi", project.profile_color),
+               ("Shotlandka", project.shotlandka),
+               # not kept in the Loyiha: empty lines to fill by hand
+               ("Perfougol", ""), ("Rels", ""), ("Lift", ""), ("Etaj", "")],
+        items=[drawing.Item(code=c.code, name=c.name, count=c.count, system=c.system.name, design=c.design,
+                            result=c.result, frame=float(c.system.frame_width), mullion=float(c.system.mullion_width),
+                            sash=float(c.system.sash_width), overlap=float(c.system.sash_overlap)) for c in rows],
+        summary=price_lines([(c.system, c.result, c.count, c.code) for c in rows]),
+        glass_names=glass_names, warnings=warnings)
+    name = f"Chizma-{project.code}" + (f"-{rows[0].code}" if construction_id is not None else "")
+    return f"{name}.pdf", drawing.build_pdf(data)
 
 
 @transaction.atomic

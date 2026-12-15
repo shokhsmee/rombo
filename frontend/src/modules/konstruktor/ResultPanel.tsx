@@ -8,7 +8,7 @@ import { fmtMoney } from "@/lib/format";
 import type { EnginePiece, Preview, Priced } from "./api";
 
 const ROLE_LABEL: Record<string, string> = {
-  frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", mullion: "Impost (T)", bead: "Shtapik",
+  frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", sliding_sash: "Razdvijnoy tabaqa", mullion: "Impost (T)", bead: "Shtapik",
 };
 
 export function ResultPanel({ preview, busy, currency }: { preview: Preview | null; busy: boolean; currency: string }) {
@@ -29,10 +29,10 @@ export function ResultPanel({ preview, busy, currency }: { preview: Preview | nu
               <thead><tr className="text-left text-xs text-muted"><th className="py-1 font-medium">Katak</th><th className="font-medium">Oyna o'lchami</th><th className="text-right font-medium">m²</th></tr></thead>
               <tbody>
                 {preview.result.glass.map((g) => (
-                  <tr key={g.cell} className="border-t border-line"><td className="py-1.5">{g.cell}</td><td className="tabular">{Math.round(g.w)} × {Math.round(g.h)}</td><td className="text-right tabular">{g.m2.toFixed(3)}</td></tr>
+                  <tr key={`${g.cell}.${g.panel ?? 0}`} className="border-t border-line"><td className="py-1.5">{g.cell}{g.panel && `.${g.panel}`}</td><td className="tabular">{Math.round(g.w)} × {Math.round(g.h)}</td><td className="text-right tabular">{g.m2.toFixed(3)}</td></tr>
                 ))}
                 {preview.result.fills.map((f) => (
-                  <tr key={`f${f.cell}`} className="border-t border-line text-muted"><td className="py-1.5">{f.cell}</td><td className="tabular">{f.fill === "panel" ? "Panel" : "Lambri"} {Math.round(f.w)} × {Math.round(f.h)}</td><td className="text-right tabular">{f.m2.toFixed(3)}</td></tr>
+                  <tr key={`f${f.cell}.${f.panel ?? 0}`} className="border-t border-line text-muted"><td className="py-1.5">{f.cell}{f.panel && `.${f.panel}`}</td><td className="tabular">{f.fill === "panel" ? "Panel" : "Lambri"} {Math.round(f.w)} × {Math.round(f.h)}</td><td className="text-right tabular">{f.m2.toFixed(3)}</td></tr>
                 ))}
               </tbody>
             </table>

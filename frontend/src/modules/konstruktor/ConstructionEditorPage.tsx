@@ -1,7 +1,7 @@
 // Konstruksiya muharriri: pick a template, set the outer size, click a cell to split it or to choose its
 // filling and opening. The right column shows what the engine makes of it (pieces, glass, price) live.
 import {
-  AlertTriangle, Columns2, Copy, DoorOpen, LayoutTemplate, Lock, Minus, Plus, Redo2, Rows2, Undo2, Ungroup,
+  AlertTriangle, Columns2, Copy, DoorOpen, FileDown, LayoutTemplate, Lock, Minus, Plus, Redo2, Rows2, Undo2, Ungroup,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -16,10 +16,10 @@ import { pricingApi } from "@/modules/pricing/api";
 import { projectsApi } from "@/modules/projects/api";
 import { RefSelect } from "@/modules/references/RefSelect";
 
-import { constructionsApi, systemsApi, useDuplicate, useInvalidateProject, usePreview, type Preview } from "./api";
+import { constructionsApi, systemsApi, useDownloadDrawing, useDuplicate, useInvalidateProject, usePreview, type Preview } from "./api";
 import {
-  cellAt, defaultDesign, FILL_LABEL, isSplit, mergeParent, MIN_CELL, pathKey, resizeOuter, resizePart, SASH_LABEL,
-  spanOf, splitCell, TEMPLATES, updateCell, type Design, type Fill, type Hinge, type Leaf, type Path, type SashType,
+  cellAt, defaultDesign, FILL_LABEL, hasSliding, isSplit, mergeParent, MIN_CELL, pathKey, resizeOuter, resizePart, SASH_LABEL,
+  spanOf, splitCell, TEMPLATES, updateCell, type Design, type Fill, type Hinge, type Leaf, type Path, type SashType, type Slide,
 } from "./design";
 import { ResultPanel } from "./ResultPanel";
 import { DEFAULT_WIDTHS, WindowDrawing, type Widths } from "./WindowDrawing";
@@ -41,6 +41,7 @@ export function ConstructionEditorPage() {
   const save = constructionsApi.useSave();
   const remove = constructionsApi.useRemove();
   const duplicate = useDuplicate();
+  const pdf = useDownloadDrawing(projectId);
   const invalidate = useInvalidateProject();
   const c = detail.data;
   const p = project.data;
@@ -171,6 +172,11 @@ export function ConstructionEditorPage() {
             <Button variant="ghost" onClick={() => setTemplates(true)}><LayoutTemplate className="size-4" strokeWidth={1.75} /> Shablon</Button>
           </>
         )}
+        {c && !dirty && (
+          <Button variant="ghost" busy={pdf.isPending} onClick={() => pdf.mutate(c.id, { onError: notifyError })}>
+            <FileDown className="size-4" strokeWidth={1.75} /> Chizma PDF
+          </Button>
+        )}
         {c && !dirty && can.create && !locked && (
           <Button variant="ghost" busy={duplicate.isPending} onClick={() => duplicate.mutate(c.id, {
             onSuccess: (d) => { notifyOk(`Nusxa: ${d.code}`); navigate(`/projects/${projectId}/constructions/${d.id}`); }, onError: notifyError })}>
@@ -192,6 +198,13 @@ export function ConstructionEditorPage() {
         <p className="flex items-center gap-2 rounded-xl border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
           <AlertTriangle className="size-4 shrink-0" strokeWidth={1.75} />
           «{system.name}» o'lchamlari sex tomonidan hali tasdiqlanmagan — kesish uzunliklarini tekshirib turing.
+        </p>
+      )}
+
+      {system && Number(system.slide_overlap) === 0 && hasSliding(design) && (
+        <p className="flex items-center gap-2 rounded-xl border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
+          <AlertTriangle className="size-4 shrink-0" strokeWidth={1.75} />
+          «{system.name}» tizimida razdvijnoy ustamasi 0 mm — tabaqa va oyna eni taxminiy. Profil tizimida sex bergan sonni yozing.
         </p>
       )}
 
@@ -324,6 +337,7 @@ const SASH_OPTIONS: { value: SashType | "fixed"; label: string }[] = [
   { value: "tilt_turn", label: SASH_LABEL.tilt_turn },
   { value: "tilt", label: SASH_LABEL.tilt },
   { value: "door", label: SASH_LABEL.door },
+  { value: "sliding", label: SASH_LABEL.sliding },
 ];
 
 function LeafInspector({ design, path, leaf, disabled, glassItems, defaultGlass, onChange, onSplit, onMerge }: {
@@ -341,10 +355,11 @@ function LeafInspector({ design, path, leaf, disabled, glassItems, defaultGlass,
 
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">Ochilishi</span>
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           {SASH_OPTIONS.map((o) => (
             <button key={o.value} type="button" title={o.label}
               onClick={() => onChange((l) => (o.value === "fixed" ? { ...l, sash: null }
+                : o.value === "sliding" ? { ...l, sash: l.sash?.type === "sliding" ? l.sash : { type: "sliding", panels: 2, slide: "left" } }
                 : { ...l, sash: { type: o.value as SashType, hinge: o.value === "tilt" ? "bottom" : (l.sash?.hinge === "right" ? "right" : "left") } }))}
               className={`press grid place-items-center gap-1 rounded-lg border p-1.5 text-2xs ${sashType === o.value ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-muted hover:border-line-strong"}`}>
               <SashIcon type={o.value} />
@@ -359,7 +374,24 @@ function LeafInspector({ design, path, leaf, disabled, glassItems, defaultGlass,
               options={[{ value: "bottom", label: "Pastda" }, { value: "top", label: "Tepada" }]} />
           </div>
         )}
-        {leaf.sash && leaf.sash.type !== "tilt" && (
+        {leaf.sash?.type === "sliding" && (
+          <div className="grid gap-2 pt-1 text-sm">
+            <div className="flex items-center gap-2">
+              <span className="w-24 text-muted">Tabaqalar</span>
+              <Segmented size="sm" value={String(leaf.sash.panels ?? 2)}
+                onChange={(v) => onChange((l) => ({ ...l, sash: slidingSash(Number(v), l.sash?.slide ?? "center") }))}
+                options={[2, 3, 4, 5, 6, 7, 8].filter((n) => n === leaf.sash?.panels || w / n >= MIN_CELL).map((n) => ({ value: String(n), label: String(n) }))} />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="w-24 text-muted">Ochilishi</span>
+              <Segmented size="sm" value={leaf.sash.slide ?? "center"}
+                onChange={(slide: Slide) => onChange((l) => ({ ...l, sash: slidingSash(l.sash?.panels ?? 2, slide) }))}
+                options={[{ value: "left", label: "Chapga" }, ...((leaf.sash.panels ?? 2) % 2 === 0 ? [{ value: "center" as const, label: "Markazdan" }] : []), { value: "right", label: "O'ngga" }]} />
+            </div>
+            <p className="text-xs text-muted tabular">Har tabaqa {Number((w / (leaf.sash.panels ?? 2)).toFixed(2))} mm, orasida impost yo'q.</p>
+          </div>
+        )}
+        {leaf.sash && leaf.sash.type !== "tilt" && leaf.sash.type !== "sliding" && (
           <div className="flex items-center gap-2 pt-1 text-sm">
             <span className="text-muted">Lup tomoni</span>
             <Segmented size="sm" value={leaf.sash.hinge === "right" ? "right" : "left"} onChange={(hinge: Hinge) => onChange((l) => ({ ...l, sash: { ...l.sash!, hinge } }))}
@@ -425,6 +457,9 @@ function SplitInspector({ design, path, disabled, onChange, onMerge }: {
   );
 }
 
+/** An odd number of panels cannot open from the centre. */
+const slidingSash = (panels: number, slide: Slide) => ({ type: "sliding" as const, panels, slide: slide === "center" && panels % 2 ? "left" as const : slide });
+
 /** Tiny pictograms of the opening types (same convention as the drawing). */
 function SashIcon({ type }: { type: SashType | "fixed" }) {
   const common = "fill-none stroke-current";
@@ -434,6 +469,7 @@ function SashIcon({ type }: { type: SashType | "fixed" }) {
       <rect x={4} y={3} width={16} height={18} rx={1} className={common} strokeWidth={1.5} />
       {(type === "turn" || type === "tilt_turn") && <path d="M20 3 L4 12 L20 21" className={common} strokeWidth={1.2} />}
       {(type === "tilt" || type === "tilt_turn") && <path d="M4 3 L12 21 L20 3" className={common} strokeWidth={1.2} strokeDasharray={type === "tilt" ? "2 1.5" : undefined} />}
+      {type === "sliding" && <path d="M12 3v18M6 12h4M8 10l-2 2 2 2M18 12h-4M16 10l2 2-2 2" className={common} strokeWidth={1.2} />}
       {type === "fixed" && <path d="M8 8h8M8 12h8M8 16h8" className="stroke-current opacity-30" strokeWidth={1} />}
     </svg>
   );
