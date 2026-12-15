@@ -1,7 +1,7 @@
 // The construction as the workshop draws it: profile colour, glass openings, sashes with opening marks
 // (the triangle points at the hinge side), sizes along the edges. Coordinates are millimetres.
 import type { EngineCell } from "./api";
-import { layout, pathKey, type Design, type LeafBox, type Path, type Sash, type SplitCell } from "./design";
+import { dimChains, layout, pathKey, railsOf, type Chain, type Design, type LeafBox, type Path, type Sash } from "./design";
 
 export type Widths = { frame: number; mullion: number; sash: number; overlap: number };
 export const DEFAULT_WIDTHS: Widths = { frame: 60, mullion: 80, sash: 76, overlap: 8 };
@@ -18,16 +18,21 @@ type Props = {
 };
 
 export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, errorPath, cells, onSelect, compact, className = "" }: Props) {
-  const { leaves, imposts, splits } = layout(design);
+  const { leaves, imposts } = layout(design);
   const { w, h } = design;
   const big = Math.max(w, h);
   const font = Math.max(big / 30, 34);
   const pad = compact ? big * 0.03 : font * 4.2;
-  const vSplits = splits.filter((s) => s.cell.split === "v");
-  const hSplits = splits.filter((s) => s.cell.split === "h");
-  const padBottom = compact ? pad : font * (2.6 + 1.6 * depthLevels(vSplits));
-  const padRight = compact ? pad : font * (2.6 + 1.9 * depthLevels(hSplits));
-  const vb = `${-pad} ${-pad} ${w + pad + padRight} ${h + pad + padBottom}`;
+  const across = dimChains(design, "v");
+  const down = dimChains(design, "h");
+  const padBottom = compact ? pad : font * (2.6 + 1.6 * across.rows);
+  const padRight = compact ? pad : font * (2.6 + 1.9 * down.rows);
+  // sliding panels are also shown from above, each on its rail
+  const sliding = compact ? [] : leaves.filter((l) => l.cell.sash?.type === "sliding");
+  const railStep = font * 0.55;
+  const bands = sliding.map((l) => (Math.max(...railsOf(l.cell.sash!)) + 1) * railStep);
+  const padTop = sliding.length ? font + bands.reduce((a, b) => a + b, 0) : pad;
+  const vb = `${-pad} ${-padTop} ${w + pad + padRight} ${h + padTop + padBottom}`;
   const engineCell = (n: number) => cells?.find((c) => c.n === n);
 
   return (
@@ -40,6 +45,10 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
           <line x1={0} y1={0} x2={0} y2={40} className="stroke-line-strong" strokeWidth={8} />
         </pattern>
       </defs>
+
+      {sliding.map((l, i) => (
+        <PlanView key={pathKey(l.path)} leaf={l} step={railStep} y={-padTop + font * 0.5 + bands.slice(0, i).reduce((a, b) => a + b, 0)} />
+      ))}
 
       {/* the profile: everything that is not an opening */}
       <rect x={0} y={0} width={w} height={h} rx={big * 0.004} className="fill-surface stroke-ink" strokeWidth={big * 0.004} />
@@ -71,36 +80,26 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
 
       {!compact && (
         <g className="fill-muted stroke-muted" style={{ fontSize: font }}>
-          <DimH x1={0} x2={w} y={h + font * 1.4 + font * 1.6 * depthLevels(vSplits)} label={w} font={font} strong />
-          <DimV y1={0} y2={h} x={w + font * 1.6 + font * 1.9 * depthLevels(hSplits)} label={h} font={font} strong />
-          {vSplits.map((s, i) => <SplitDims key={`v${i}`} s={s} level={levelOf(s, vSplits)} h={h} w={w} font={font} />)}
-          {hSplits.map((s, i) => <SplitDims key={`h${i}`} s={s} level={levelOf(s, hSplits)} h={h} w={w} font={font} />)}
+          <DimH x1={0} x2={w} y={h + font * 1.4 + font * 1.6 * across.rows} label={w} font={font} strong />
+          <DimV y1={0} y2={h} x={w + font * 1.6 + font * 1.9 * down.rows} label={h} font={font} strong />
+          {across.chains.flatMap((c, i) => spans(c).map(([a, b], j) => (
+            <DimH key={`v${i}-${j}`} x1={a} x2={b} y={h + font * 1.4 + font * 1.6 * c.row} label={b - a} font={font} />)))}
+          {down.chains.flatMap((c, i) => spans(c).map(([a, b], j) => (
+            <DimV key={`h${i}-${j}`} y1={a} y2={b} x={w + font * 1.6 + font * 1.9 * c.row} label={b - a} font={font} />)))}
         </g>
       )}
     </svg>
   );
 }
 
-type SplitBox = { path: Path; x: number; y: number; w: number; h: number; cell: SplitCell };
-
-const depthLevels = (s: SplitBox[]) => (s.length ? Math.max(...s.map((x) => levelOf(x, s))) + 1 : 0);
-/** Nested splits of the same direction get their own dimension row. */
-const levelOf = (s: SplitBox, all: SplitBox[]) => all.filter((o) => o !== s && s.path.length > o.path.length && pathKey(s.path).startsWith(pathKey(o.path))).length;
-
-function SplitDims({ s, level, w, h, font }: { s: SplitBox; level: number; w: number; h: number; font: number }) {
-  let pos = 0;
-  return (
-    <>
-      {s.cell.sizes.map((size, i) => {
-        const a = pos;
-        pos += size;
-        return s.cell.split === "v"
-          ? <DimH key={i} x1={s.x + a} x2={s.x + a + size} y={h + font * 1.4 + font * 1.6 * level} label={size} font={font} />
-          : <DimV key={i} y1={s.y + a} y2={s.y + a + size} x={w + font * 1.6 + font * 1.9 * level} label={size} font={font} />;
-      })}
-    </>
-  );
+/** [from, to] of every part of a chain. */
+function spans(c: Chain): [number, number][] {
+  let pos = c.start;
+  return c.sizes.map((size) => [pos, (pos += size)]);
 }
+
+/** 766.666 → 766.67, 940 → 940 */
+const mm = (v: number) => Number(v.toFixed(2));
 
 function DimH({ x1, x2, y, label, font, strong }: { x1: number; x2: number; y: number; label: number; font: number; strong?: boolean }) {
   const t = font * 0.25;
@@ -110,7 +109,7 @@ function DimH({ x1, x2, y, label, font, strong }: { x1: number; x2: number; y: n
       <line x1={x1} y1={y - t} x2={x1} y2={y + t} />
       <line x1={x2} y1={y - t} x2={x2} y2={y + t} />
       <text x={(x1 + x2) / 2} y={y - font * 0.3} textAnchor="middle" stroke="none"
-        className={strong ? "fill-ink font-semibold" : ""}>{Math.round(label)}</text>
+        className={strong ? "fill-ink font-semibold" : ""}>{mm(label)}</text>
     </g>
   );
 }
@@ -124,7 +123,7 @@ function DimV({ y1, y2, x, label, font, strong }: { y1: number; y2: number; x: n
       <line x1={x - t} y1={y1} x2={x + t} y2={y1} />
       <line x1={x - t} y1={y2} x2={x + t} y2={y2} />
       <text x={x + font * 0.35} y={cy} dominantBaseline="middle" stroke="none" transform={`rotate(90 ${x + font * 0.35} ${cy})`}
-        textAnchor="middle" className={strong ? "fill-ink font-semibold" : ""}>{Math.round(label)}</text>
+        textAnchor="middle" className={strong ? "fill-ink font-semibold" : ""}>{mm(label)}</text>
     </g>
   );
 }
@@ -138,7 +137,8 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, engin
   const r = inset(Math.abs(leaf.x + leaf.w - design.w) < 0.5), b = inset(Math.abs(leaf.y + leaf.h - design.h) < 0.5);
   // light opening of the frame / imposts around the cell
   const ox = leaf.x + l, oy = leaf.y + t, ow = Math.max(leaf.w - l - r, 1), oh = Math.max(leaf.h - t - b, 1);
-  const sash = leaf.cell.sash;
+  const slides = leaf.cell.sash?.type === "sliding" ? leaf.cell.sash : null;
+  const sash = slides ? null : leaf.cell.sash;
   const so = sash ? widths.overlap : 0;
   const sx = ox - so, sy = oy - so, sw = ow + 2 * so, sh = oh + 2 * so; // sash outer
   const sb = sash ? Math.min(widths.sash, sw / 3, sh / 3) : 0;
@@ -151,9 +151,10 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, engin
     <g className={onSelect ? "cursor-pointer" : ""} onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(leaf.path, "leaf"); } : undefined}>
       <rect x={ox} y={oy} width={ow} height={oh} className="fill-ground" />
       {sash && <rect x={sx} y={sy} width={sw} height={sh} className="fill-surface stroke-ink" strokeWidth={stroke} />}
-      <rect x={gx} y={gy} width={gw} height={gh} className={`${fillClass} stroke-line-strong`} strokeWidth={stroke * 0.6} />
-      {fill === "lambri" && <rect x={gx} y={gy} width={gw} height={gh} className="fill-sunk/40" />}
-      {fill === "glass" && !compact && (
+      {slides ? <SlidingPanels n={slides.panels ?? 2} x={ox} y={oy} w={ow} h={oh} sb={widths.sash} stroke={stroke} fillClass={fillClass} />
+        : <rect x={gx} y={gy} width={gw} height={gh} className={`${fillClass} stroke-line-strong`} strokeWidth={stroke * 0.6} />}
+      {!slides && fill === "lambri" && <rect x={gx} y={gy} width={gw} height={gh} className="fill-sunk/40" />}
+      {!slides && fill === "glass" && !compact && (
         <line x1={gx + gw * 0.62} y1={gy + gh * 0.12} x2={gx + gw * 0.82} y2={gy + gh * 0.32} className="stroke-surface" strokeWidth={stroke * 2} strokeLinecap="round" />
       )}
       {sash && <OpeningMarks sash={sash} x={gx} y={gy} w={gw} h={gh} stroke={stroke} />}
@@ -209,3 +210,41 @@ function Handle({ sash, x, y, w, h, sb }: { sash: Sash; x: number; y: number; w:
   return <rect x={hx} y={y + h / 2 - sb * 1.2} width={sb * 0.5} height={sb * 2.4} rx={sb * 0.2} className="fill-ink/70" />;
 }
 
+/** Equal panels side by side with a double arrow: they slide, nothing stands between them. */
+function SlidingPanels({ n, x, y, w, h, sb, stroke, fillClass }: {
+  n: number; x: number; y: number; w: number; h: number; sb: number; stroke: number; fillClass: string;
+}) {
+  const pw = w / n;
+  const b = Math.min(sb, pw / 4, h / 4);
+  const a = Math.min((pw - 2 * b) * 0.32, h * 0.1);
+  return (
+    <>
+      {Array.from({ length: n }, (_, i) => {
+        const px = x + i * pw, cx = px + pw / 2, cy = y + h / 2;
+        return (
+          <g key={i}>
+            <rect x={px} y={y} width={pw} height={h} className="fill-surface stroke-ink" strokeWidth={stroke} />
+            <rect x={px + b} y={y + b} width={pw - 2 * b} height={h - 2 * b} className={`${fillClass} stroke-line-strong`} strokeWidth={stroke * 0.6} />
+            <path d={`M${cx - a} ${cy} H${cx + a} M${cx - a * 0.6} ${cy - a * 0.35} L${cx - a} ${cy} L${cx - a * 0.6} ${cy + a * 0.35} M${cx + a * 0.6} ${cy - a * 0.35} L${cx + a} ${cy} L${cx + a * 0.6} ${cy + a * 0.35}`}
+              className="fill-none stroke-ink/70" strokeWidth={stroke * 1.6} strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/** The sliding panels from above, each on its rail (thickness is not to scale). */
+function PlanView({ leaf, y, step }: { leaf: LeafBox; y: number; step: number }) {
+  const rails = railsOf(leaf.cell.sash!);
+  const pw = leaf.w / rails.length;
+  return (
+    <g className="fill-surface stroke-ink" strokeWidth={step * 0.1}>
+      {rails.map((rail, i) => {
+        const before = i > 0 && rails[i - 1] !== rail ? step * 0.4 : 0;
+        const after = i < rails.length - 1 && rails[i + 1] !== rail ? step * 0.4 : 0;
+        return <rect key={i} x={leaf.x + i * pw - before} y={y + (rail - 1) * step} width={pw + before + after} height={step * 0.75} />;
+      })}
+    </g>
+  );
+}

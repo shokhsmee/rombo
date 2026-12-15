@@ -166,3 +166,48 @@ def test_system_change_does_not_recut_existing_constructions(admin):
     before = admin.get(f"{K}/projects/{p['id']}/summary/").json()["cut"]
     admin.patch(f"{K}/systems/{_system(admin)['id']}/", {"weld_allowance": "10"}, format="json")
     assert admin.get(f"{K}/projects/{p['id']}/summary/").json()["cut"] == before
+
+
+def _newton(width):
+    third = round(width / 3, 2)
+    return {"w": width, "h": 4450, "root": {"split": "h", "sizes": [1450, 3000], "cells": [
+        {"split": "v", "sizes": [third, third, width - 2 * third], "cells": [{"fill": "glass"}] * 3},
+        {"fill": "glass", "sash": {"type": "sliding", "panels": 6, "slide": "center"}}]}}
+
+
+def test_drawing_pdf_of_the_loyiha(admin):
+    p = _project(admin, object_address="Toshkent <A&B>", profile_color="Чорный фак")
+    for width in (5640, 4600, 4370):
+        _construction(admin, p["id"], design=_newton(width), name="Раздвижной & <b>")
+    r = admin.get(f"{K}/projects/{p['id']}/drawing/")
+    assert r.status_code == 200, r.content
+    assert r["Content-Type"] == "application/pdf" and r.content.startswith(b"%PDF")
+    assert r["Content-Disposition"] == f'attachment; filename="Chizma-{p["code"]}.pdf"'
+
+
+def test_drawing_pdf_of_one_construction(admin):
+    p, other = _project(admin), _project(admin)
+    c = _construction(admin, p["id"])
+    r = admin.get(f"{K}/projects/{p['id']}/drawing/", {"construction": c["id"]})
+    assert r.status_code == 200 and c["code"] in r["Content-Disposition"]
+    assert admin.get(f"{K}/projects/{other['id']}/drawing/", {"construction": c["id"]}).status_code == 404
+    assert admin.get(f"{K}/projects/{p['id']}/drawing/", {"construction": "x"}).status_code == 404
+
+
+def test_drawing_pdf_without_constructions(admin):
+    r = admin.get(f"{K}/projects/{_project(admin)['id']}/drawing/")
+    assert r.status_code == 400
+
+
+def test_drawing_data_rows(admin):
+    """The data pages: equal pieces and panes are one row, × the construction's count."""
+    from apps.konstruktor.drawing import Item, cut_rows, glass_rows
+
+    p = _project(admin)
+    c = _construction(admin, p["id"], design=_newton(5640), count=2)
+    item = Item(code=c["code"], name="", count=2, system="", design=c["design"], result=c["result"], frame=38,
+                mullion=38, sash=38, overlap=8)
+    assert sum(int(r[3]) for r in cut_rows([item]) if r[1] == "Razdvijnoy tabaqa") == 48
+    rows = glass_rows([item], {})
+    assert [r[1] for r in rows][-1] == "4.1–4.6" and rows[-1][4] == "12"
+    assert sum(int(r[4]) for r in rows) == 18

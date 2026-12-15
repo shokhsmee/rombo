@@ -25,7 +25,7 @@ type Values = Record<ParamKey, string> & {
 const EMPTY: Values = {
   name: "", price_list_id: null, product_type_id: null, bar_length_mm: "6500", kerf_mm: "5", trim_mm: "0", junk_pct: "3",
   frame_width: "60", mullion_width: "80", sash_width: "76", weld_allowance: "3", mullion_allowance: "6", sash_overlap: "8",
-  glass_deduction_fixed: "10", glass_deduction_sash: "10", bead_allowance: "0",
+  glass_deduction_fixed: "10", glass_deduction_sash: "10", bead_allowance: "0", slide_overlap: "0",
   default_glass_id: null, needs_check: true, is_active: true, notes: "", items: [],
 };
 
@@ -39,6 +39,7 @@ const PARAM_INFO: Record<ParamKey, { label: string; hint: string }> = {
   glass_deduction_fixed: { label: "Oyna ayirmasi — qo'zg'almas", hint: "Ochiq joy − oyna (eni va bo'yi uchun)" },
   glass_deduction_sash: { label: "Oyna ayirmasi — tabaqada", hint: "Tabaqa ichki ochig'i − oyna" },
   bead_allowance: { label: "Shtapik zaxirasi", hint: "Shtapik kesimi = ochiq tomon + shu" },
+  slide_overlap: { label: "Razdvijnoy ustamasi", hint: "Yonma-yon relslardagi ikki tabaqa bir-birini necha mm yopadi" },
 };
 
 const UNIT_LABEL: Record<RoleUnit, string> = { bars: "xlist (raskroy)", m: "m", m2: "m²", pcs: "dona" };

@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
+## 2026-12-16
+- `add-drawing-sheet`:
+  - Konstruktor draws sliding (razdvijnoy) openings: 2–8 panels from the centre, left or right, with a plan view; the
+    engine gives their cut lengths, glass, beads and rail. New profile-system number `slide_overlap` and roles.
+  - "Chizma PDF" for a Loyiha or one construction: drawings to scale with sizes and a title block, then bars per
+    profile, cut list, glass and other materials, without prices. New dependency `reportlab`.
+  - Size rows on the editor drawing no longer overlap when two splits sit side by side or above each other.
+  - Why: a real Newton order could not be drawn, and drawings could not leave the program.
+
 ## 2026-11-20
 - `add-user-guide`: Qo'llanma (/guide) — 37 chapters with 136 annotated screenshots: the Loyiha from draft to
   closing, Chizmalar (Konstruktor), CRM, Servis, Ta'minot, Ishlab chiqarish, Ombor, Kassa, Buxgalteriya, Xodimlar,

@@ -12,6 +12,7 @@ Design document (`schema: 1`)::
                         {"fill": "glass", "sash": {"type": "tilt_turn", "hinge": "left"}}]}}
 
 A leaf cell has `fill` (glass | panel | lambri), optional `glass` (price-list item id) and optional `sash`.
+A `sliding` sash also has `panels` (2–8 equal panels, no impost between them) and `slide` (center | left | right).
 A split cell has `split` (v | h), `sizes` that add up to the cell's span, and as many `cells`.
 """
 
@@ -22,9 +23,12 @@ from dataclasses import dataclass, field
 MIN_SIZE, MAX_SIZE = 300, 6000  # outer size, mm
 MIN_CELL = 150  # a cell narrower than this cannot be glazed or opened
 FILLS = ("glass", "panel", "lambri")
-SASH_TYPES = ("turn", "tilt", "tilt_turn", "door")
+SASH_TYPES = ("turn", "tilt", "tilt_turn", "door", "sliding")
+SLIDES = ("center", "left", "right")  # where the panels open from / to
+MIN_PANELS, MAX_PANELS = 2, 8
 HINGES = ("left", "right", "top", "bottom")
-SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik"}
+SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik",
+              "sliding": "Razdvijnoy"}
 
 
 class EngineError(ValueError):
@@ -48,11 +52,12 @@ class Params:
     glass_deduction_fixed: float = 10  # light opening − glass, per dimension (both sides together)
     glass_deduction_sash: float = 10  # sash inner opening − glass, per dimension
     bead_allowance: float = 0  # bead cut length − the opening side it holds
+    slide_overlap: float = 0  # how much two sliding panels on neighbouring rails cover each other
 
 
 @dataclass
 class Piece:
-    role: str  # frame | sash | door_sash | mullion | bead
+    role: str  # frame | sash | door_sash | sliding_sash | mullion | bead
     length: float
     label: str
 
@@ -125,6 +130,8 @@ def _check_cell(cell: dict, w: float, h: float, path: str) -> None:
                 raise EngineError("Tabaqa turi noto'g'ri", path)
             if sash.get("hinge", "left") not in HINGES:
                 raise EngineError("Lup tomoni noto'g'ri", path)
+            if sash["type"] == "sliding":
+                _check_sliding(sash, w, path)
         return
     if split not in ("v", "h"):
         raise EngineError("Bo'lish yo'nalishi noto'g'ri", path)
@@ -142,16 +149,37 @@ def _check_cell(cell: dict, w: float, h: float, path: str) -> None:
         _check_cell(c, cw, ch, f"{path}.cells.{i}")
 
 
+def _check_sliding(sash: dict, w: float, path: str) -> None:
+    n = sash.get("panels")
+    if isinstance(n, bool) or not isinstance(n, int) or not MIN_PANELS <= n <= MAX_PANELS:
+        raise EngineError(f"Razdvijnoy tabaqalar soni {MIN_PANELS}–{MAX_PANELS} bo'lsin", path)
+    if sash.get("slide", "center") not in SLIDES:
+        raise EngineError("Surilish yo'nalishi noto'g'ri", path)
+    if sash.get("slide", "center") == "center" and n % 2:
+        raise EngineError("Markazdan ochilishda tabaqalar soni juft bo'lsin", path)
+    if w / n < MIN_CELL - 0.01:
+        raise EngineError(f"Razdvijnoy tabaqa juda tor ({_r(w / n)} mm), kamida {MIN_CELL} mm", path)
+
+
+def rails(panels: int, slide: str) -> list[int]:
+    """The rail each panel runs on, left to right: center 6 → 1 2 3 3 2 1; left / right → one rail each."""
+    if slide == "center":
+        half = list(range(1, panels // 2 + 1))
+        return half + half[::-1]
+    order = list(range(1, panels + 1))
+    return order if slide == "left" else order[::-1]
+
+
 def calculate(design: dict, p: Params) -> Result:
     w, h, root = validate(design)
     res = Result(w=w, h=h)
     wd = 2 * p.weld_allowance
     res.pieces += [Piece("frame", w + wd, "Rom — yuqori"), Piece("frame", w + wd, "Rom — past"),
                    Piece("frame", h + wd, "Rom — chap"), Piece("frame", h + wd, "Rom — o'ng")]
-    counts = dict.fromkeys(("constructions", "sash", "turn", "tilt", "tilt_turn", "door", "mullion",
+    counts = dict.fromkeys(("constructions", "sash", "turn", "tilt", "tilt_turn", "door", "sliding", "mullion",
                             "mullion_ends", "glass_units"), 0.0)
     counts["constructions"] = 1
-    lengths = dict.fromkeys(("rubber_glass", "rubber_sash", "rubber_frame", "mullion"), 0.0)
+    lengths = dict.fromkeys(("rubber_glass", "rubber_sash", "rubber_frame", "mullion", "rail"), 0.0)
     lengths["rubber_frame"] = 2 * (w + h - 4 * p.frame_width) / 1000
     res.counts, res.lengths_m = counts, lengths
     _walk(root, 0, 0, w, h, ("frame", "frame", "frame", "frame"), "root", p, res)
@@ -207,6 +235,9 @@ def _walk(cell, x, y, w, h, edges, path, p: Params, res: Result) -> None:
     info = {"n": n, "path": path, "x": _r(x), "y": _r(y), "w": _r(w), "h": _r(h),
             "opening": [_r(ow), _r(oh)], "fill": fill, "sash": sash}
 
+    if sash and sash["type"] == "sliding":
+        _sliding(cell, sash, n, ow, oh, path, info, p, res)
+        return
     if sash:
         stype = sash["type"]
         sw, sh = ow + 2 * p.sash_overlap, oh + 2 * p.sash_overlap  # sash outer size
@@ -241,4 +272,42 @@ def _walk(cell, x, y, w, h, edges, path, p: Params, res: Result) -> None:
     ba = p.bead_allowance
     res.pieces += [Piece("bead", gw + ba, f"Shtapik {n} — gorizontal"), Piece("bead", gw + ba, f"Shtapik {n} — gorizontal"),
                    Piece("bead", gh + ba, f"Shtapik {n} — vertikal"), Piece("bead", gh + ba, f"Shtapik {n} — vertikal")]
+    res.cells.append(info)
+
+
+def _sliding(cell, sash, n, ow, oh, path, info, p: Params, res: Result) -> None:
+    """Equal panels on rails: each is a full sash with its own filling; neighbours overlap, nothing stands between."""
+    panels, slide = sash["panels"], sash.get("slide", "center")
+    track = rails(panels, slide)
+    joints = sum(a != b for a, b in zip(track, track[1:], strict=False))  # the middle pair meets on one rail
+    sw = (ow + 2 * p.sash_overlap + joints * p.slide_overlap) / panels
+    sh = oh + 2 * p.sash_overlap
+    iw, ih = sw - 2 * p.sash_width, sh - 2 * p.sash_width
+    fill = cell.get("fill", "glass")
+    d = p.glass_deduction_sash if fill == "glass" else 0
+    fw, fh = iw - d, ih - d
+    if fw <= 0 or fh <= 0:
+        raise EngineError(f"Katak {n}: razdvijnoy tabaqa uchun juda tor", path)
+    wd, ba = 2 * p.weld_allowance, p.bead_allowance
+    m2 = round(fw * fh / 1_000_000, 4)
+    for k in range(1, panels + 1):
+        tag = f"{n}.{k}"
+        res.pieces += [Piece("sliding_sash", length + wd, f"Razdvijnoy {tag} — {side}")
+                       for length, side in ((sw, "yuqori"), (sw, "past"), (sh, "chap"), (sh, "o'ng"))]
+        res.pieces += [Piece("bead", length + ba, f"Shtapik {tag} — {side}")
+                       for length, side in ((iw, "gorizontal"), (iw, "gorizontal"), (ih, "vertikal"), (ih, "vertikal"))]
+        row = {"cell": n, "panel": k, "w": _r(fw), "h": _r(fh), "m2": m2}
+        if fill == "glass":
+            res.glass.append({**row, "item": cell.get("glass")})
+        else:
+            res.fills.append({**row, "fill": fill})
+    res.counts["sash"] += panels
+    res.counts["sliding"] += panels
+    res.lengths_m["rubber_sash"] += panels * 2 * (sw + sh) / 1000
+    res.lengths_m["rail"] += max(track) * ow / 1000
+    if fill == "glass":
+        res.lengths_m["rubber_glass"] += panels * 2 * (fw + fh) / 1000
+        info["glass"] = [_r(fw), _r(fh)]
+    info["sash_size"] = [_r(sw), _r(sh)]
+    info["rails"] = track
     res.cells.append(info)

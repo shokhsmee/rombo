@@ -1,0 +1,679 @@
+"""Chizma PDF (add-drawing-sheet): the constructions of a Loyiha as a drawing sheet to one scale with sizes and a
+title block, then the data the workshop works from: bars, cut list, glass, other materials. No prices.
+
+Drawn from the stored design and engine output, so the paper shows what will be cut. `build_pdf` gets plain
+data and knows nothing about HTTP or the database.
+"""
+
+from __future__ import annotations
+
+import io
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (
+    BaseDocTemplate,
+    Flowable,
+    Frame,
+    NextPageTemplate,
+    PageBreak,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
+
+FONT, BOLD = "RomboSheet", "RomboSheet-Bold"
+_FONTS = Path(__file__).parent / "fonts"
+
+INK = colors.HexColor("#1b1b1b")
+MUTED = colors.HexColor("#6b6b6b")
+LINE = colors.HexColor("#c9c9c9")
+DIM = colors.HexColor("#00795c")
+GLASS = colors.HexColor("#cfe6f5")
+PANEL = colors.HexColor("#e6e2da")
+PROFILE = colors.white
+ARROW = colors.HexColor("#1f5f99")
+FIXED = colors.HexColor("#d64545")
+HEAD = colors.HexColor("#f1f1ef")
+WARN = colors.HexColor("#9a5b00")
+
+MARGIN = 8 * mm
+SIDE = 52 * mm  # title block
+ROW = 5 * mm  # one row of sizes
+RAIL_STEP = 1.5 * mm  # plan view: distance between rails on paper, not to scale
+GAP = 7 * mm
+MAX_PER_PAGE, MIN_SCALE, MAX_SCALE = 6, 1 / 80, 1 / 10
+
+ROLE_LABEL = {"frame": "Rom (L)", "sash": "Tabaqa (Z)", "door_sash": "Eshik tabaqasi",
+              "sliding_sash": "Razdvijnoy tabaqa", "mullion": "Impost (T)", "bead": "Shtapik"}
+FILL_LABEL = {"panel": "Panel", "lambri": "Lambri"}
+
+
+@dataclass
+class Item:
+    """One construction, ready to draw. `result` is the stored engine output."""
+
+    code: str
+    name: str
+    count: int
+    system: str
+    design: dict
+    result: dict
+    frame: float
+    mullion: float
+    sash: float
+    overlap: float
+
+
+@dataclass
+class SheetData:
+    number: str  # Loyiha code
+    title: list[tuple[str, str]]  # title block rows
+    specs: list[tuple[str, str]]  # glass, profile colour, shotlandka
+    items: list[Item]
+    summary: dict  # services.price_lines
+    glass_names: dict[int, str] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+
+def _register_fonts() -> None:
+    if FONT not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(FONT, str(_FONTS / "DejaVuSansCondensed.ttf")))
+        pdfmetrics.registerFont(TTFont(BOLD, str(_FONTS / "DejaVuSansCondensed-Bold.ttf")))
+        pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=BOLD, italic=FONT, boldItalic=BOLD)
+
+
+def num(v: float, digits: int = 2) -> str:
+    """766.666 → "766.67", 940.0 → "940"."""
+    s = f"{float(v):.{digits}f}"
+    return s.rstrip("0").rstrip(".") if "." in s else s
+
+
+# ------------------------------------------------------------------ geometry (mm, y down, pure)
+
+
+@dataclass
+class Chain:
+    """A row of sizes: where it starts and its parts."""
+
+    start: float
+    sizes: list[float]
+    near: bool  # the first edge (top / left) rather than the far one
+
+    @property
+    def end(self) -> float:
+        return self.start + sum(self.sizes)
+
+
+def layout(design: dict) -> tuple[list[dict], list[Chain], list[Chain]]:
+    """Leaves with their rectangles, and the size chains along the width and the height."""
+    width, height = float(design["w"]), float(design["h"])
+    leaves: list[dict] = []
+    across: list[Chain] = []
+    down: list[Chain] = []
+
+    def add(chains, start, sizes, near):
+        same = any(abs(c.start - start) < 0.5 and c.near == near and len(c.sizes) == len(sizes)
+                   and all(abs(a - b) < 0.5 for a, b in zip(c.sizes, sizes, strict=True)) for c in chains)
+        if not same:
+            chains.append(Chain(start, sizes, near))
+
+    def walk(cell, x, y, w, h):
+        if cell.get("split"):
+            sizes = [float(s) for s in cell["sizes"]]
+            pos = 0.0
+            if cell["split"] == "v":
+                add(across, x, sizes, near=y < 0.5 and y + h < height - 0.5)
+                for s, child in zip(sizes, cell["cells"], strict=True):
+                    walk(child, x + pos, y, s, h)
+                    pos += s
+            else:
+                add(down, y, sizes, near=x < 0.5)
+                for s, child in zip(sizes, cell["cells"], strict=True):
+                    walk(child, x, y + pos, w, s)
+                    pos += s
+            return
+        sash = cell.get("sash") or None
+        if sash and sash["type"] == "sliding":
+            n = sash["panels"]
+            add(across, x, [w / n] * n, near=y < 0.5 and y + h < height - 0.5)
+        leaves.append({"x": x, "y": y, "w": w, "h": h, "fill": cell.get("fill") or "glass", "sash": sash,
+                       "edges": (x < 0.5, y < 0.5, x + w > width - 0.5, y + h > height - 0.5)})
+
+    walk(design.get("root") or {"fill": "glass"}, 0.0, 0.0, width, height)
+    return leaves, across, down
+
+
+def stack(chains: list[Chain]) -> list[list[Chain]]:
+    """Rows of chains that do not run into each other; short ones closest to the drawing."""
+    rows: list[list[Chain]] = []
+    for c in sorted(chains, key=lambda c: (c.end - c.start, c.start)):
+        for row in rows:
+            if all(c.end <= o.start + 0.5 or c.start >= o.end - 0.5 for o in row):
+                row.append(c)
+                break
+        else:
+            rows.append([c])
+    return rows
+
+
+class Plan:
+    """A construction with the paper space its sizes need around it."""
+
+    def __init__(self, item: Item):
+        self.item = item
+        self.w, self.h = float(item.design["w"]), float(item.design["h"])
+        self.leaves, across, down = layout(item.design)
+        self.top = stack([c for c in across if c.near])
+        self.bottom = stack([c for c in across if not c.near])
+        self.left = stack([c for c in down if c.near])
+        self.right = stack([c for c in down if not c.near])
+        self.rails = [c["rails"] if c.get("rails") else None for c in item.result.get("cells", [])]
+        bands = [max(r) for r in self.rails if r]
+        self.plan_height = sum(b * RAIL_STEP + 2 * mm for b in bands) + (1.5 * mm if bands else 0)
+        self.pad_top = 6 * mm + self.plan_height + ROW * len(self.top) + (1 * mm if self.top else 0)
+        self.pad_bottom = ROW * (len(self.bottom) + 1) + 1 * mm
+        self.pad_left = ROW * (len(self.left) + 1) + 1 * mm
+        self.pad_right = ROW * len(self.right) + 1 * mm
+
+    def scale_in(self, bw: float, bh: float) -> float:
+        return min((bw - self.pad_left - self.pad_right) / self.w, (bh - self.pad_top - self.pad_bottom) / self.h)
+
+
+def arrange(plans: list[Plan], width: float, height: float) -> tuple[float, int]:
+    """(pt per mm, columns) giving the largest common scale."""
+    best = (0.0, 1)
+    for cols in range(1, len(plans) + 1):
+        rows = -(-len(plans) // cols)
+        bw, bh = (width - GAP * (cols - 1)) / cols, (height - GAP * (rows - 1)) / rows
+        s = min(p.scale_in(bw, bh) for p in plans)
+        if s > best[0]:
+            best = (s, cols)
+    return min(best[0], MAX_SCALE * mm), best[1]
+
+
+def paginate(plans: list[Plan], width: float, height: float) -> list[list[Plan]]:
+    pages, rest = [], plans
+    while rest:
+        take = 1
+        for n in range(min(MAX_PER_PAGE, len(rest)), 1, -1):
+            if arrange(rest[:n], width, height)[0] >= MIN_SCALE * mm:
+                take = n
+                break
+        pages.append(rest[:take])
+        rest = rest[take:]
+    return pages
+
+
+# ------------------------------------------------------------------ drawing one construction
+
+
+def _fit(text: str, font: str, size: float, width: float, least: float = 4.5) -> float:
+    w = pdfmetrics.stringWidth(text, font, size)
+    return size if w <= width or not w else max(least, size * width / w)
+
+
+def _clip(text: str, font: str, size: float, width: float) -> str:
+    if pdfmetrics.stringWidth(text, font, size) <= width:
+        return text
+    while text and pdfmetrics.stringWidth(text + "…", font, size) > width:
+        text = text[:-1]
+    return text + "…"
+
+
+def _arrow(c, x, y, dx, dy, size=1.5 * mm, spread=0.2) -> None:
+    """A filled arrow head with its tip at (x, y) pointing along (dx, dy)."""
+    p = c.beginPath()
+    p.moveTo(x, y)
+    p.lineTo(x - dx * size - dy * size * spread, y - dy * size - dx * size * spread)
+    p.lineTo(x - dx * size + dy * size * spread, y - dy * size + dx * size * spread)
+    p.close()
+    c.drawPath(p, stroke=0, fill=1)
+
+
+def _size_across(c, x1, x2, y, label, *, edge, bold=False) -> None:
+    c.setStrokeColor(DIM)
+    c.setFillColor(DIM)
+    c.setLineWidth(0.4)
+    c.line(x1, y, x2, y)
+    beyond = -0.8 * mm if y < edge else 0.8 * mm
+    for x in (x1, x2):
+        c.line(x, edge, x, y + beyond)
+    head = min(1.5 * mm, (x2 - x1) / 4)
+    _arrow(c, x1, y, -1, 0, head)
+    _arrow(c, x2, y, 1, 0, head)
+    font = BOLD if bold else FONT
+    size = _fit(label, font, 7.5 if bold else 7, x2 - x1 - 1 * mm)
+    c.setFont(font, size)
+    c.setFillColor(INK)
+    c.drawCentredString((x1 + x2) / 2, y + 0.9 * mm, label)
+
+
+def _size_down(c, y1, y2, x, label, *, edge, bold=False) -> None:
+    """y1 is the upper end. The text reads from below, as on a paper drawing."""
+    c.setStrokeColor(DIM)
+    c.setFillColor(DIM)
+    c.setLineWidth(0.4)
+    c.line(x, y1, x, y2)
+    beyond = -0.8 * mm if x < edge else 0.8 * mm
+    for y in (y1, y2):
+        c.line(edge, y, x + beyond, y)
+    head = min(1.5 * mm, (y1 - y2) / 4)
+    _arrow(c, x, y1, 0, 1, head)
+    _arrow(c, x, y2, 0, -1, head)
+    font = BOLD if bold else FONT
+    size = _fit(label, font, 7.5 if bold else 7, y1 - y2 - 1 * mm)
+    c.saveState()
+    c.translate(x - 0.9 * mm, (y1 + y2) / 2)
+    c.rotate(90)
+    c.setFont(font, size)
+    c.setFillColor(INK)
+    c.drawCentredString(0, 0, label)
+    c.restoreState()
+
+
+def _filling(c, fill, x, y, w, h) -> None:
+    c.setStrokeColor(INK)
+    c.setLineWidth(0.35)
+    c.setFillColor(GLASS if fill == "glass" else PANEL)
+    c.rect(x, y, w, h, stroke=1, fill=1)
+    if fill == "lambri":
+        step, pos = 2 * mm, 2 * mm
+        c.setStrokeColor(LINE)
+        while pos < h:
+            c.line(x, y + pos, x + w, y + pos)
+            pos += step
+
+
+def _opening_marks(c, sash, x, y, w, h) -> None:
+    """Lines meet at the hinge side, as in the editor."""
+    kind, hinge = sash["type"], sash.get("hinge", "left")
+    c.setStrokeColor(ARROW)
+    c.setLineWidth(0.45)
+    if kind != "tilt_turn":
+        c.setDash(3, 2)
+    if kind in ("turn", "tilt_turn", "door"):
+        apex, far = (x + w, x) if hinge == "right" else (x, x + w)
+        c.line(far, y, apex, y + h / 2)
+        c.line(far, y + h, apex, y + h / 2)
+    if kind in ("tilt", "tilt_turn"):
+        top = kind == "tilt" and hinge == "top"
+        apex, far = (y + h, y) if top else (y, y + h)
+        c.line(x, far, x + w / 2, apex)
+        c.line(x + w, far, x + w / 2, apex)
+    c.setDash()
+
+
+def _tag(c, text, x, y, w, h) -> None:
+    """The cell number the data pages refer to, in the upper left corner of the filling."""
+    size = 5.5
+    need = pdfmetrics.stringWidth(text, BOLD, size) + 1.6 * mm
+    if need > w or h < 4 * mm:
+        return
+    c.setFillColor(colors.white)
+    c.setStrokeColor(MUTED)
+    c.setLineWidth(0.25)
+    c.roundRect(x + 0.7 * mm, y + h - 3.5 * mm, need, 2.8 * mm, 0.8 * mm, stroke=1, fill=1)
+    c.setFillColor(INK)
+    c.setFont(BOLD, size)
+    c.drawCentredString(x + 0.7 * mm + need / 2, y + h - 2.8 * mm, text)
+
+
+def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> None:
+    """(ox, oy) is the upper left corner of the frame on paper."""
+    it = plan.item
+    inset = [(it.frame if outer else it.mullion / 2) for outer in leaf["edges"]]
+    x, y = leaf["x"] + inset[0], leaf["y"] + inset[1]
+    w = max(leaf["w"] - inset[0] - inset[2], 1)
+    h = max(leaf["h"] - inset[1] - inset[3], 1)
+    sash = leaf["sash"]
+
+    def paper(x, y, w, h):
+        return ox + x * s, oy - (y + h) * s, w * s, h * s
+
+    if not sash:
+        box = paper(x, y, w, h)
+        _filling(c, leaf["fill"], *box)
+        if leaf["fill"] == "glass":
+            cx, cy, r = box[0] + box[2] / 2, box[1] + box[3] / 2, 1.1 * mm
+            c.setStrokeColor(FIXED)
+            c.setLineWidth(1)
+            c.line(cx - r, cy - r, cx + r, cy + r)
+            c.line(cx - r, cy + r, cx + r, cy - r)
+        _tag(c, str(n), *box)
+        return
+
+    if sash["type"] == "sliding":
+        panels = sash["panels"]
+        pw = w / panels
+        for k in range(panels):
+            px, py, pww, phh = paper(x + k * pw, y, pw, h)
+            c.setStrokeColor(INK)
+            c.setFillColor(PROFILE)
+            c.setLineWidth(0.6)
+            c.rect(px, py, pww, phh, stroke=1, fill=1)
+            b = min(it.sash, pw / 4, h / 4) * s
+            _filling(c, leaf["fill"], px + b, py + b, pww - 2 * b, phh - 2 * b)
+            cx, cy, half = px + pww / 2, py + phh / 2, min(2.6 * mm, (pww - 2 * b) * 0.38)
+            c.setStrokeColor(ARROW)
+            c.setFillColor(ARROW)
+            c.setLineWidth(0.9)
+            c.line(cx - half * 0.7, cy, cx + half * 0.7, cy)
+            _arrow(c, cx - half, cy, -1, 0, half * 0.7, 0.45)
+            _arrow(c, cx + half, cy, 1, 0, half * 0.7, 0.45)
+            _tag(c, f"{n}.{k + 1}", px + b, py + b, pww - 2 * b, phh - 2 * b)
+        return
+
+    o = it.overlap
+    sx, sy, sw, sh = x - o, y - o, w + 2 * o, h + 2 * o
+    c.setStrokeColor(INK)
+    c.setFillColor(PROFILE)
+    c.setLineWidth(0.6)
+    c.rect(*paper(sx, sy, sw, sh), stroke=1, fill=1)
+    b = min(it.sash, sw / 3, sh / 3)
+    box = paper(sx + b, sy + b, sw - 2 * b, sh - 2 * b)
+    _filling(c, leaf["fill"], *box)
+    _opening_marks(c, sash, *box)
+    _tag(c, str(n), *box)
+
+
+def _plan_view(c, plan: Plan, ox: float, top: float, s: float) -> None:
+    """The sliding panels from above, each on its rail; thickness is not to scale."""
+    y = top
+    for leaf, rails in zip(plan.leaves, plan.rails, strict=False):
+        if not rails:
+            continue
+        pw = leaf["w"] / len(rails)
+        c.setStrokeColor(INK)
+        c.setLineWidth(0.45)
+        for k, rail in enumerate(rails):
+            # a panel reaches a little under its neighbour on another rail
+            before = 0.6 * mm if k and rails[k - 1] != rail else 0
+            after = 0.6 * mm if k + 1 < len(rails) and rails[k + 1] != rail else 0
+            x1, x2 = ox + (leaf["x"] + k * pw) * s - before, ox + (leaf["x"] + (k + 1) * pw) * s + after
+            py = y - rail * RAIL_STEP
+            c.setFillColor(PROFILE)
+            c.rect(x1, py, x2 - x1, RAIL_STEP * 0.8, stroke=1, fill=1)
+            c.setFillColor(INK)
+            c.rect(x1 + 0.8 * mm, py + RAIL_STEP * 0.3, max(x2 - x1 - 1.6 * mm, 0.1), RAIL_STEP * 0.2, stroke=0, fill=1)
+        y -= max(rails) * RAIL_STEP + 2 * mm
+
+
+def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> None:
+    """Draws a construction into a box whose upper left corner is (x, top), centred across `width`."""
+    it = plan.item
+    total = plan.pad_left + plan.w * s + plan.pad_right
+    ox = x + max((width - total) / 2, 0) + plan.pad_left
+    oy = top - plan.pad_top
+    right, bottom = ox + plan.w * s, oy - plan.h * s
+
+    caption = " · ".join(v for v in (it.code, it.name) if v) + (f"  × {it.count} dona" if it.count > 1 else "")
+    c.setFillColor(INK)
+    c.setFont(BOLD, 8)
+    room = max(plan.w * s, width - (ox - x))
+    c.drawString(ox, top - 3 * mm, _clip(caption, BOLD, 8, room))
+    _plan_view(c, plan, ox, top - 5.5 * mm, s)
+
+    c.setStrokeColor(INK)
+    c.setFillColor(PROFILE)
+    c.setLineWidth(0.9)
+    c.rect(ox, bottom, plan.w * s, plan.h * s, stroke=1, fill=1)
+    for n, leaf in enumerate(plan.leaves, 1):
+        _leaf(c, plan, n, leaf, ox, oy, s)
+
+    for rows, edge, sign in ((plan.top, oy, 1), (plan.bottom, bottom, -1)):
+        for i, row in enumerate(rows):
+            y = edge + sign * ROW * (i + (0.5 if sign > 0 else 1))
+            for ch in row:
+                a = ch.start
+                for size in ch.sizes:
+                    _size_across(c, ox + a * s, ox + (a + size) * s, y, num(size), edge=edge)
+                    a += size
+    for rows, edge, sign in ((plan.left, ox, -1), (plan.right, right, 1)):
+        for i, row in enumerate(rows):
+            px = edge + sign * ROW * (i + 1) - (0.5 * mm if sign > 0 else 0)
+            for ch in row:
+                a = ch.start
+                for size in ch.sizes:
+                    _size_down(c, oy - a * s, oy - (a + size) * s, px, num(size), edge=edge)
+                    a += size
+    _size_across(c, ox, right, bottom - ROW * (len(plan.bottom) + 1), num(plan.w), edge=bottom, bold=True)
+    _size_down(c, oy, bottom, ox - ROW * (len(plan.left) + 1), num(plan.h), edge=ox, bold=True)
+
+
+# ------------------------------------------------------------------ pages
+
+
+def _logo(c, x, y, width) -> None:
+    """frontend/public/brand/rombo-logo.svg (220 × 48), same numbers; that file is the source."""
+    s = width / 150
+    c.saveState()
+    c.translate(x, y)
+    c.scale(s, s)
+    c.setFillColor(colors.HexColor("#222222"))
+    for rx, ry in ((2, 4), (26, 4), (2, 28)):
+        c.roundRect(rx, 48 - ry - 18, 18, 18, 4, stroke=0, fill=1)
+    p = c.beginPath()
+    p.moveTo(26, 20)
+    p.lineTo(38.5, 20)
+    p.lineTo(44, 2)
+    p.lineTo(31.5, 2)
+    p.close()
+    c.drawPath(p, stroke=0, fill=1)
+    c.setFont(BOLD, 25)
+    c.drawString(54, 19, "Rombo")
+    c.restoreState()
+
+
+class DrawingPage(Flowable):
+    def __init__(self, data: SheetData, plans: list[Plan], page: int, pages: int):
+        super().__init__()
+        self.data, self.plans, self.page, self.pages = data, plans, page, pages
+
+    def wrap(self, aw, ah):
+        self.width, self.height = aw, ah
+        return aw, ah
+
+    def draw(self):
+        c, w, h = self.canv, self.width, self.height
+        c.setStrokeColor(INK)
+        c.setLineWidth(0.8)
+        c.rect(0, 0, w, h, stroke=1, fill=0)
+        c.line(SIDE, 0, SIDE, h)
+        self._title_block(c, h)
+        ax, aw, ah = SIDE + 5 * mm, w - SIDE - 9 * mm, h - 8 * mm
+        s, cols = arrange(self.plans, aw, ah)
+        rows = -(-len(self.plans) // cols)
+        bh = (ah - GAP * (rows - 1)) / rows
+        top = h - 4 * mm
+        for r in range(rows):
+            row = self.plans[r * cols:(r + 1) * cols]
+            bw = (aw - GAP * (len(row) - 1)) / len(row)  # a short last row is centred
+            for i, plan in enumerate(row):
+                draw_plan(c, plan, ax + i * (bw + GAP), top - r * (bh + GAP), bw, s)
+        c.setFillColor(MUTED)
+        c.setFont(FONT, 6)
+        c.drawRightString(w - 2 * mm, 1.5 * mm, f"O'lchamlar mm · M 1:{round(mm / s)} · varaq {self.page}/{self.pages}")
+
+    def _title_block(self, c, h):
+        y, label_w, pad = h, 19 * mm, 1.5 * mm
+        c.setLineWidth(0.5)
+        value_style = ParagraphStyle("v", fontName=BOLD, fontSize=7.5, leading=9, textColor=INK)
+        for label, value in (*self.data.title, *self.data.specs):
+            p = Paragraph(escape(value or ""), value_style)
+            _, ph = p.wrap(SIDE - label_w - 2 * pad, 40 * mm)
+            rh = max(7.5 * mm, ph + 2 * pad)
+            y -= rh
+            c.setStrokeColor(INK)
+            c.line(0, y, SIDE, y)
+            c.line(label_w, y, label_w, y + rh)
+            c.setFillColor(MUTED)
+            c.setFont(FONT, 7)
+            c.drawString(pad, y + rh / 2 - 2.5, label)
+            p.drawOn(c, label_w + pad, y + (rh - ph) / 2)
+        y -= 6 * mm
+        c.setFont(FONT, 6.5)
+        for kind, text in (("slide", "Razdvijnoy tabaqa"), ("fixed", "Qo'zg'almas oyna"),
+                           ("open", "Ochiladi, uchi — lup tomoni")):
+            mx = 5 * mm
+            if kind == "slide":
+                c.setStrokeColor(ARROW)
+                c.setFillColor(ARROW)
+                c.setLineWidth(0.9)
+                c.line(mx - 1.5 * mm, y, mx + 1.5 * mm, y)
+                _arrow(c, mx - 2.5 * mm, y, -1, 0, 1.6 * mm, 0.45)
+                _arrow(c, mx + 2.5 * mm, y, 1, 0, 1.6 * mm, 0.45)
+            elif kind == "fixed":
+                c.setStrokeColor(FIXED)
+                c.setLineWidth(1)
+                r = 1.1 * mm
+                c.line(mx - r, y - r, mx + r, y + r)
+                c.line(mx - r, y + r, mx + r, y - r)
+            else:
+                c.setStrokeColor(ARROW)
+                c.setLineWidth(0.45)
+                c.lines([(mx + 2 * mm, y - 1.5 * mm, mx - 2 * mm, y), (mx + 2 * mm, y + 1.5 * mm, mx - 2 * mm, y)])
+            c.setFillColor(MUTED)
+            c.drawString(9.5 * mm, y - 2, text)
+            y -= 4.5 * mm
+        if self.data.warnings:
+            p = Paragraph("<br/>".join(escape(t) for t in self.data.warnings),
+                          ParagraphStyle("w", fontName=FONT, fontSize=6.5, leading=8, textColor=WARN))
+            _, ph = p.wrap(SIDE - 4 * mm, 60 * mm)
+            p.drawOn(c, 2 * mm, y - ph)
+        _logo(c, 7 * mm, 5 * mm, 36 * mm)
+
+
+def _table(head: list[str], rows: list[list], widths: list[float], right: set[int], strong: set[int] = frozenset()):
+    cell = ParagraphStyle("c", fontName=FONT, fontSize=8, leading=9.5, textColor=INK)
+    data = [head] + [[v if i in right else Paragraph(escape(str(v)), cell) for i, v in enumerate(r)] for r in rows]
+    style = [
+        ("FONT", (0, 0), (-1, 0), BOLD, 7.5), ("FONT", (0, 1), (-1, -1), FONT, 8),
+        ("BACKGROUND", (0, 0), (-1, 0), HEAD), ("GRID", (0, 0), (-1, -1), 0.3, LINE),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.8),
+    ]
+    style += [("ALIGN", (i, 0), (i, -1), "RIGHT") for i in right]
+    style += [("FONT", (i, 1), (i, -1), BOLD, 8.5) for i in strong]
+    return Table(data, colWidths=[w * mm for w in widths], style=TableStyle(style), repeatRows=1, hAlign="LEFT")
+
+
+def cut_rows(items: list[Item]) -> list[list]:
+    """The same length of the same profile in one construction is one row."""
+    out, order = [], list(ROLE_LABEL)
+    for it in items:
+        n: dict[tuple, int] = defaultdict(int)
+        for p in it.result["pieces"]:
+            n[(p["role"], p["length"])] += 1
+        for (role, length), k in sorted(n.items(), key=lambda r: (order.index(r[0][0]), -r[0][1])):
+            out.append([it.code, ROLE_LABEL[role], num(length, 1), str(k * it.count)])
+    return out
+
+
+def _cells_label(tags: list[tuple[int, int | None]]) -> str:
+    """[(1, None), (2, None), (4, 1) … (4, 6)] → "1, 2, 4.1–4.6"."""
+    panels: dict[int, list[int]] = defaultdict(list)
+    parts = []
+    for cell, panel in tags:
+        if panel is None:
+            parts.append(str(cell))
+        else:
+            panels[cell].append(panel)
+    parts += [f"{cell}.{min(ps)}–{cell}.{max(ps)}" for cell, ps in panels.items()]
+    return ", ".join(parts)
+
+
+def glass_rows(items: list[Item], names: dict[int, str]) -> list[list]:
+    out = []
+    for it in items:
+        groups: dict[tuple, list] = {}
+        for g in (*it.result["glass"], *it.result["fills"]):
+            what = FILL_LABEL.get(g.get("fill"), "") or names.get(g.get("item")) or "Oyna"
+            groups.setdefault((what, g["w"], g["h"]), []).append(g)
+        for (what, w, h), gs in groups.items():
+            k = len(gs) * it.count
+            out.append([it.code, _cells_label([(g["cell"], g.get("panel")) for g in gs]), what,
+                        f"{num(w, 1)} × {num(h, 1)}", str(k), f"{sum(g['m2'] for g in gs) * it.count:.2f}"])
+    return out
+
+
+def _data_story(data: SheetData) -> list:
+    h1 = ParagraphStyle("h1", fontName=BOLD, fontSize=13, leading=16, textColor=INK)
+    h2 = ParagraphStyle("h2", fontName=BOLD, fontSize=9.5, leading=12, textColor=INK, spaceBefore=10, spaceAfter=4, keepWithNext=1)
+    note = ParagraphStyle("n", fontName=FONT, fontSize=8, leading=10, textColor=MUTED)
+    warn = ParagraphStyle("wn", parent=note, textColor=WARN)
+    s, items = data.summary, data.items
+    who = " · ".join(v for _, v in data.title[:3] if v)
+    story = [Paragraph(f"Chizma ma'lumotlari — {escape(data.number)}", h1), Paragraph(escape(who), note)]
+    story += [Paragraph(escape(t), warn) for t in data.warnings]
+
+    story += [Paragraph("Konstruksiyalar", h2), _table(
+        ["Kod", "Nomi", "Tizim", "Eni × bo'yi, mm", "Soni", "Jami m²"],
+        [[i.code, i.name, i.system, f"{num(i.result['w'])} × {num(i.result['h'])}", str(i.count),
+          f"{i.result['w'] * i.result['h'] / 1e6 * i.count:.2f}"] for i in items],
+        [22, 52, 40, 36, 16, 24], {3, 4, 5}, {3})]
+
+    plans = list(s["cut"].values())
+    missing = [u for u in s["unmapped"] if u["unit"] == "m"]
+    story.append(Paragraph("Profillar — nechta xlist kerak", h2))
+    story.append(_table(
+        ["Profil", "Xlist, m", "Soni, dona", "Detallar jami, m", "Chiqindi"],
+        [[p["item"], num(p["bar_length"] / 1000), str(p["count"]), f"{p['total_length'] / 1000:.2f}", f"{num(p['waste_pct'], 1)}%"]
+         for p in plans] + [[u["label"], "—", "—", num(float(u["qty"])), "—"] for u in missing],
+        [86, 22, 26, 34, 22], {1, 2, 3, 4}, {2}))
+    if missing:
+        story += [Spacer(1, 3), Paragraph("«—»: bu profil narx ro'yxatiga bog'lanmagan, xlist soni hisoblanmaydi. "
+                                          "Profil tizimida bog'lang.", warn)]
+
+    story += [Paragraph("Kesish ro'yxati", h2), _table(
+        ["Konstruksiya", "Profil", "Uzunlik, mm", "Jami dona"], cut_rows(items), [36, 80, 40, 34], {2, 3}, {2})]
+    story += [Paragraph("Oyna va to'ldirish", h2), _table(
+        ["Konstruksiya", "Katak", "Turi", "Eni × bo'yi, mm", "Jami dona", "Jami m²"],
+        glass_rows(items, data.glass_names), [28, 32, 54, 36, 20, 20], {3, 4, 5}, {3})]
+
+    other = [ln for ln in s["lines"] if not ln["bars"] and ln["item_id"] not in data.glass_names]
+    if other:
+        story += [Paragraph("Boshqa materiallar", h2), _table(
+            ["Nomi", "Miqdor", "Birlik"], [[ln["name"], num(float(ln["qty"])), ln["unit"]] for ln in other],
+            [120, 36, 34], {1, 2}, {1})]
+    return story
+
+
+def build_pdf(data: SheetData) -> bytes:
+    _register_fonts()
+    sheet, paper = landscape(A4), A4
+    aw, ah = sheet[0] - 2 * MARGIN, sheet[1] - 2 * MARGIN
+    plans = [Plan(i) for i in data.items]
+    pages = paginate(plans, aw - SIDE - 9 * mm, ah - 8 * mm)
+
+    def footer(c, doc):
+        c.setFont(FONT, 7)
+        c.setFillColor(MUTED)
+        c.drawString(10 * mm, 7 * mm, f"Rombo · {data.number}")
+        c.drawRightString(paper[0] - 10 * mm, 7 * mm, f"{doc.page}-bet")
+
+    out = io.BytesIO()
+    doc = BaseDocTemplate(out, title=f"Chizma {data.number}", author="Rombo ERP", pageCompression=1)
+    flat = dict(leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
+    doc.addPageTemplates([
+        PageTemplate("sheet", [Frame(MARGIN, MARGIN, aw, ah, **flat)], pagesize=sheet),
+        PageTemplate("data", [Frame(10 * mm, 13 * mm, paper[0] - 20 * mm, paper[1] - 23 * mm, **flat)],
+                     pagesize=paper, onPage=footer),
+    ])
+    story = []
+    for i, page in enumerate(pages, 1):
+        if i == len(pages):
+            story.append(NextPageTemplate("data"))
+        story += [DrawingPage(data, page, i, len(pages)), PageBreak()]
+    doc.build(story + _data_story(data))
+    return out.getvalue()

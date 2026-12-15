@@ -1,4 +1,5 @@
 from django.db.models import Count, Q
+from django.http import HttpResponse
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
@@ -90,6 +91,19 @@ def _project(pk) -> Project:
 @permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS)])
 def project_summary_view(request, pk):
     return Response(services.project_summary(_project(pk)))
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS)])
+def project_drawing_view(request, pk):
+    """The drawing PDF of the Loyiha, or of one construction (?construction=<id>)."""
+    cid = request.query_params.get("construction")
+    if cid is not None and not cid.isdecimal():
+        raise NotFound("Konstruksiya topilmadi")
+    name, pdf = services.drawing_pdf(_project(pk), construction_id=int(cid) if cid else None)
+    resp = HttpResponse(pdf, content_type="application/pdf")
+    resp["Content-Disposition"] = f'attachment; filename="{name}"'
+    return resp
 
 
 @api_view(["POST"])

@@ -35,7 +35,7 @@ Each phase ends usable on its own. Do not start Phase 1 numbers before Phase 0 i
 - [x] 4.1 `ProjectCalcLine.source` migration; "Chizmadan to'ldirish" service + button; missing-map warnings
 - [x] 4.2 Derived Loyiha items from constructions; items editor read-only
 - [x] 4.3 Cut plan endpoint + view (bars as stripes with pieces and offcut)
-- [ ] 4.4 Prints: construction sheet (client / contract annex), workshop sheet — the cut-plan page prints for now
+- [x] 4.4 Prints: construction sheet (client / contract annex), workshop sheet — done as a PDF in `add-drawing-sheet`
 - [x] 4.5 Engine output stored on the construction at save; system changes never re-cut it (no separate table)
 
 ## Phase 5 — MRP

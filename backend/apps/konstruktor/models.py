@@ -30,11 +30,13 @@ class Role(models.TextChoices):
     FRAME = "frame", "Rom profili (L)"
     SASH = "sash", "Tabaqa profili (Z)"
     DOOR_SASH = "door_sash", "Eshik tabaqasi profili"
+    SLIDING_SASH = "sliding_sash", "Razdvijnoy tabaqa profili"
     MULLION = "mullion", "Impost profili (T)"
     BEAD = "bead", "Shtapik"
     RUBBER_GLASS = "rubber_glass", "Oyna rezinasi (oyna perimetri)"
     RUBBER_SASH = "rubber_sash", "Tabaqa rezinasi (tabaqa perimetri)"
     RUBBER_FRAME = "rubber_frame", "Rom rezinasi (rom ichki perimetri)"
+    RAIL = "rail", "Razdvijnoy relsi"
     AREA = "area_m2", "Konstruksiya maydoni"
     PANEL = "panel_m2", "Panel maydoni"
     LAMBRI = "lambri_m2", "Lambri maydoni"
@@ -44,13 +46,14 @@ class Role(models.TextChoices):
     TILT = "tilt", "Fortochka (qiyalama)"
     TILT_TURN = "tilt_turn", "Burilma-qiyalama tabaqa (PVO)"
     DOOR = "door", "Eshik tabaqasi"
+    SLIDING = "sliding", "Razdvijnoy tabaqa"
     MULLION_COUNT = "mullion_count", "Har impostga"
     MULLION_ENDS = "mullion_ends", "Impost uchlari (ulagich)"
     GLASS_UNITS = "glass_units", "Oyna paketi (dona)"
 
 
-BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.MULLION, Role.BEAD}
-LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME}
+BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.BEAD}
+LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RAIL}
 AREA_ROLES = {Role.AREA, Role.PANEL, Role.LAMBRI}
 ROLE_UNIT = {**{r: Unit.BARS for r in BAR_ROLES}, **{r: Unit.M for r in LENGTH_ROLES},
              **{r: Unit.M2 for r in AREA_ROLES}}
@@ -68,7 +71,8 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
         "trim_mm": "Uch kesimi", "frame_width": "Rom eni", "mullion_width": "Impost eni", "sash_width": "Tabaqa eni",
         "weld_allowance": "Payvand zaxirasi", "mullion_allowance": "Impost zaxirasi", "sash_overlap": "Tabaqa ustamasi",
         "glass_deduction_fixed": "Oyna ayirmasi (qo'zg'almas)", "glass_deduction_sash": "Oyna ayirmasi (tabaqa)",
-        "bead_allowance": "Shtapik zaxirasi", "junk_pct": "Chiqindi %", "default_glass": "Asosiy oyna",
+        "bead_allowance": "Shtapik zaxirasi", "slide_overlap": "Razdvijnoy ustamasi",
+        "junk_pct": "Chiqindi %", "default_glass": "Asosiy oyna",
         "needs_check": "Tekshirilmagan", "is_active": "Faol",
     }
     CHATTER_NAME = "Profil tizimi"
@@ -90,6 +94,7 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
     glass_deduction_fixed = mm("Oyna ayirmasi — qo'zg'almas, mm", "10")
     glass_deduction_sash = mm("Oyna ayirmasi — tabaqada, mm", "10")
     bead_allowance = mm("Shtapik zaxirasi, mm", "0")
+    slide_overlap = mm("Razdvijnoy tabaqalar ustamasi, mm", "0")
     junk_pct = models.DecimalField("Chiqindi (metrli mollar), %", max_digits=5, decimal_places=2, default=Decimal("3"),
                                    validators=[MinValueValidator(ZERO)])
     default_glass = models.ForeignKey("pricing.PriceListItem", null=True, blank=True, on_delete=models.SET_NULL,
