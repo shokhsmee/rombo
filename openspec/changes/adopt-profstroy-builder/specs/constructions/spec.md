@@ -1,0 +1,101 @@
+## ADDED Requirements
+
+### Requirement: Divide by position
+The editor SHALL divide a leaf cell vertically or horizontally by one divider at a distance from either side of
+the cell, by a repeated step, or into n equal parts. Sizes are stored to the divider axis; every resulting part
+SHALL be at least 150 mm. Dividing a part of a split in that split's own direction SHALL add parts to the same split.
+
+#### Scenario: One impost after another
+- WHEN a 1200 mm wide cell is divided "400 from the right" and then its 800 mm part is divided into 2
+- THEN it is one split of three parts, 400, 400 and 400
+
+#### Scenario: From the right
+- WHEN a 1200 mm wide cell is divided vertically "400 from the right"
+- THEN the parts are 800 and 400
+
+#### Scenario: Step
+- WHEN a 2000 mm wide cell is divided "every 600"
+- THEN the parts are 600, 600, 600 and 200
+
+#### Scenario: Too close to the edge
+- WHEN a 1200 mm wide cell is divided "100 from the left"
+- THEN the dialog refuses with "kamida 150 mm"
+
+### Requirement: Type on the drawing
+In an editable construction every number on a dimension line SHALL be typed over in place: the outer width and
+height, and each part of a split. A part changes together with the part after it (before it, for the last one); both
+SHALL be marked on the drawing while typing. Splits inside a resized part keep their proportions. Splits that share
+one dimension line change together.
+
+#### Scenario: Wider door in a balcony block
+- WHEN 750 is typed over with 800 in a 2100 mm block of a door and a part holding two 675 mm windows
+- THEN the parts are 800 and 1300, the windows inside are 650 and 650, and the construction can be saved
+
+#### Scenario: Locked Loyiha
+- WHEN the Loyiha is in production
+- THEN the numbers on the drawing cannot be clicked
+
+### Requirement: Equalise
+`POST /konstruktor/constructions/equalise/ {system_id, design, path, by}` SHALL return `{design}` with the part
+sizes of the split at `path` ("root.cells.1") changed so that the parts are equal by `glass` (or panel), by `opening`
+(light opening) or by `axis`, keeping their sum. Splits inside the parts keep their proportions. Needs
+`constructions.view`; nothing is saved.
+
+#### Scenario: Equal glass in three fixed parts
+- WHEN a 2000 mm frame with two imposts (frame width 60, mullion width 80) is equalised by `glass`
+- THEN the three glass panes have the same width and the outer parts are wider than the middle one by 20 mm
+
+#### Scenario: Equal by axis
+- WHEN the same frame is equalised by `axis`
+- THEN the parts are 667, 667 and 666
+
+#### Scenario: A part with several panes side by side
+- WHEN a door next to a part holding two windows side by side is equalised by `glass`
+- THEN 400 on that part: "Qism ichida har xil oynalar bor — yorug' joy bo'yicha tenglang"
+
+### Requirement: Sash details
+A sash SHALL also hold a handle height (`middle` or mm from the sash bottom), "opens outwards", "mosquito net",
+and optionally its own split (an impost inside the sash); a sash inside a sash is refused. The engine SHALL add
+the inner impost's piece and count nets per sash.
+
+#### Scenario: Balcony door with a crossbar
+- WHEN a door sash 750 × 2150 is split horizontally into 1400 (glass) and 750 (panel)
+- THEN the result has one sash, one impost piece inside it, one glass pane and one panel
+
+#### Scenario: Sash in a sash
+- WHEN a cell inside a sash gets a sash
+- THEN 400 on that cell: "Tabaqa ichida tabaqa bo'lmaydi"
+
+### Requirement: Shtulp divider
+A divider between two parts SHALL be an impost (default) or a shtulp. A shtulp needs a sash on both sides with
+hinges on the outer sides; it produces a piece of role `shtulp` and no impost.
+
+#### Scenario: Fixed pane next to a shtulp
+- WHEN the divider between a fixed pane and a sash is set to shtulp
+- THEN 400: "Shtulpning ikki tomonida tabaqa bo'lsin"
+
+### Requirement: Sash size warnings
+A profile system SHALL hold minimum and maximum sash width and height. The engine SHALL return a warning with the
+cell's path for a sash outside them; saving is not refused.
+
+#### Scenario: Oversize sash
+- WHEN a tilt-turn sash 1500 × 2400 is drawn on a system whose maximum sash is 1000 × 2200
+- THEN the preview succeeds and `warnings` names that cell and both exceeded sizes
+
+### Requirement: Construction templates
+The system SHALL keep named construction templates (design + how it equalises), each either a user's own or
+company-wide. A new construction SHALL start from a blank frame, a ready template, the user's or a company
+template, resized to the typed outer size by the template's equalise rule.
+
+#### Scenario: Save as template
+- WHEN a user saves construction KS-00012 as template "Oshxona derazasi"
+- THEN it is offered to that user in the picker and not to others
+
+### Requirement: Defaults from the Loyiha
+A new construction SHALL start with the profile system, glass and product type of the Loyiha's most recently
+changed construction, or the system's own defaults when the Loyiha has none. Choosing a system with another price list SHALL
+clear the glass chosen in the cells.
+
+#### Scenario: Second window of a Loyiha
+- WHEN a Loyiha's only construction uses system "Newton 65" and a new one is started
+- THEN the new construction starts on "Newton 65"

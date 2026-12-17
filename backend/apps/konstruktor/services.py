@@ -119,12 +119,16 @@ def system_delete(system: ProfileSystem, *, actor) -> None:
 # ------------------------------------------------------------------ engine + pricing
 
 
+def _design_error(e: engine.EngineError) -> ValidationFailed:
+    return ValidationFailed(e.message, field=f"design.{e.path}" if e.path else "design")
+
+
 def evaluate(system: ProfileSystem, design: dict) -> dict:
     """Engine output as stored on a construction. Errors become 400 on `design` with the cell path."""
     try:
         res = engine.calculate(design, params_of(system))
     except engine.EngineError as e:
-        raise ValidationFailed(e.message, field=f"design.{e.path}" if e.path else "design") from e
+        raise _design_error(e) from e
     out = res.as_dict()
     default_glass = system.default_glass_id
     for g in out["glass"]:
@@ -240,6 +244,14 @@ def price_lines(entries: list[tuple]) -> dict:
 def preview(*, system: ProfileSystem, design: dict, count: int = 1) -> dict:
     res = evaluate(system, design)
     return {"result": res, **price_lines([(system, res, count)])}
+
+
+def equalise(*, system: ProfileSystem, design: dict, path: str, by: str) -> dict:
+    """The design with the parts of the split at `path` equal by glass, light opening or axis. Saves nothing."""
+    try:
+        return {"design": engine.equalise(design, path, by, params_of(system))}
+    except engine.EngineError as e:
+        raise _design_error(e) from e
 
 
 # ------------------------------------------------------------------ constructions

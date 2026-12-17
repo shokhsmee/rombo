@@ -1,0 +1,71 @@
+# Design: adopt-profstroy-builder
+
+## D1. Keep the split tree; extend it (schema 2)
+ProfStroy stores vectors, Romchi stores points and areas. Both allow any contour and both need joint
+resolution and repair logic. Rombo sells rectangular work with a few arches, so the tree of
+`add-window-constructor` D2 stays and grows three things:
+
+```
+leaf.sash.cells   — a sash may hold its own subtree (crossbar in a balcony door); no sash inside a sash
+split.dividers    — per gap between parts: "impost" (default) | "shtulp"
+leaf.sash.handle  — {"at": "middle"} | {"at": 1000}   (mm from the sash bottom)
+leaf.sash.out, leaf.sash.net — opens outwards, mosquito net
+```
+
+`schema: 1` documents have none of these and mean what they meant. Rejected: *a vector model now*; it is the
+right base for polygons and facades, which are not planned, and it would re-open every engine test.
+
+## D2. Positions are a way to type, not what is stored
+"400 from the right" is turned into part sizes at once; the tree keeps sizes to the axis as before. Rejected:
+storing anchors ("this impost is 400 from the right, always"): resizing the frame would then need a rule for
+every divider, and the PDF dimension chains would need to show which side each is anchored to.
+Exception: a saved template stores **how it equalises** (glass / opening / axis), because that is what makes it
+resize correctly; an anchored divider in a template is a later question.
+
+## D3. Equalising runs in the engine
+Equal glass needs the profile widths of the system, and those live on the backend (constructor D1: one
+engine). `POST …/equalise/ {system_id, design, path, by}` returns the design with new sizes; the editor applies
+it as one undo step. Rejected: doing it in TypeScript with the widths the editor already has for drawing —
+two places would compute glass.
+
+Equal glass with a sash next to a fixed pane has a choice: equal *glass* (sash cell wider) or equal *light
+opening*. Both are offered, as in ProfStroy; "axis" is what "Teng bo'lish" does today.
+
+A part that is itself divided counts by its light opening. By glass it counts only when its panes all span the
+part and are equally wide; otherwise there is no single answer and the engine says so (400) instead of guessing.
+
+Equal glass rarely lands on whole millimetres, so sizes are kept to 0.01 mm and the last part takes the rounding.
+Rejected: whole millimetres, which leave the panes 1 mm apart and split one glass order row into two.
+
+## D3a. Dividing a part the same way widens its split
+Imposts placed one at a time must end up in one row, or they could not be equalised together. So dividing a
+column into columns adds parts to the split it stands in instead of nesting a second one. "Birlashtirish" on a cell
+therefore takes away one impost (the cell and its neighbour), no longer the whole split.
+
+## D4. A shtulp is a divider type, not a sash type
+The two sashes on its sides stay ordinary leaves with their own type and side; the divider between them
+produces a shtulp profile piece (role `shtulp`) instead of an impost, and no fixed post in the opening.
+Validation: both neighbours must hold a sash, hinges on the outer sides.
+
+## D5. Warnings are not errors
+ProfStroy warns on hardware limits and lets the order through; the workshop sometimes makes the oversize sash
+anyway. The engine returns `warnings: [{path, code, text}]` next to the result; errors (`EngineError`) stay for
+designs that cannot be calculated. The PDF prints warnings as it already does for unconfirmed systems.
+
+## D6. Dialogs on the cell, panel for the result
+Today the right column mixes "what is selected" with "what it costs". Selecting a cell will open a small
+palette next to it (divide · sash · filling · delete), each opening its dialog; the right column keeps the
+live result and the construction's own fields. This is the pattern that needs neither drag precision nor
+right-click, so it also works on a tablet (constructor task 3.4).
+
+## D7. Templates are rows, not code
+`ConstructionTemplate(name, design, equalise, owner | company-wide, sort)`. The nine built-in ones are seeded as
+company templates so the workshop can rename or hide them. Page key: `constructions` (create = may save own;
+company-wide needs `profile_systems.update`, the people who own the rules).
+
+## Risks
+| Risk | Mitigation |
+|---|---|
+| Schema 2 changes old output | golden test: every stored `result` of schema 1 recomputes identically |
+| Equal glass disagrees with ProfStroy by a mm | until `add-profile-geometry`, glass comes from one width per profile; say so next to the button while the system is `needs_check` |
+| Editor rewrite regresses what works | inspectors move into dialogs one at a time; undo / redo and preview stay as they are |

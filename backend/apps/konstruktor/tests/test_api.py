@@ -69,6 +69,34 @@ def test_construction_stores_engine_output_and_items_follow(admin):
     assert r.status_code == 409
 
 
+def test_drawings_list_across_loyihas(api, admin):
+    """add-drawings-menu: one list over every Loyiha, searchable by the Loyiha and its client."""
+    p = _project(admin)
+    c = _construction(admin, p["id"])
+    other_client = admin.post(f"{API}/clients/", {"name": "Dilnoza Yusupova", "phone": "+998907776655"},
+                              format="json").json()
+    other = admin.post(f"{API}/projects/", {"name": "Ofis vitraji", "client_id": other_client["id"],
+                                            "currency": "USD"}, format="json").json()
+    _construction(admin, other["id"], design={"w": 2000, "h": 1400, "root": {"fill": "glass"}})
+
+    rows = admin.get(f"{K}/constructions/", {"sort": "-area_m2"}).json()
+    assert rows["total"] == 2 and rows["items"][0]["project"]["code"] == other["code"]
+    hit = admin.get(f"{K}/constructions/", {"q": "Sardor"}).json()["items"]
+    assert [r["id"] for r in hit] == [c["id"]]
+    assert hit[0]["project"] == {"id": p["id"], "code": p["code"], "name": "Uy derazalari", "status": "draft",
+                                 "client": {"id": hit[0]["project"]["client"]["id"], "name": "Sardor Karimov"}}
+    assert [r["project"]["id"] for r in admin.get(f"{K}/constructions/", {"q": other["code"]}).json()["items"]] \
+        == [other["id"]]
+
+    from apps.access.models import Role
+
+    role = Role.objects.create(name="Chizmasiz")
+    r = admin.post(f"{API}/users/", {"username": "begona", "first_name": "Begona", "password": "password123",
+                                     "role_ids": [role.pk]}, format="json")
+    assert r.status_code == 201, r.content
+    assert login(api, "begona", "password123").get(f"{K}/constructions/").status_code == 403
+
+
 def test_mullion_outside_the_frame(admin):
     p = _project(admin)
     bad = {"w": 1200, "h": 1400, "root": {"split": "v", "sizes": [1250, -50], "cells": [{}, {}]}}
@@ -211,3 +239,32 @@ def test_drawing_data_rows(admin):
     rows = glass_rows([item], {})
     assert [r[1] for r in rows][-1] == "4.1–4.6" and rows[-1][4] == "12"
     assert sum(int(r[4]) for r in rows) == 18
+
+
+def test_equalise_returns_a_design_and_saves_nothing(admin):
+    from apps.konstruktor.models import Construction
+
+    body = {"system_id": _system(admin)["id"], "design": WINDOW, "path": "root", "by": "glass"}
+    r = admin.post(f"{K}/constructions/equalise/", body, format="json")
+    assert r.status_code == 200, r.content
+    design = r.json()["design"]
+    assert sum(design["root"]["sizes"]) == 1200 and design["root"]["sizes"][1] > 600  # the sash cell is wider
+    glass = admin.post(f"{K}/constructions/preview/", {"system_id": body["system_id"], "design": design},
+                       format="json").json()["result"]["glass"]
+    assert glass[0]["w"] == glass[1]["w"]
+    assert not Construction.objects.exists()
+    r = admin.post(f"{K}/constructions/equalise/", {**body, "path": "root.cells.0"}, format="json")
+    assert r.status_code == 400 and r.json()["error"]["field"] == "design.root.cells.0"
+    assert admin.post(f"{K}/constructions/equalise/", {**body, "by": "x"}, format="json").status_code == 400
+    assert admin.post(f"{K}/constructions/equalise/", {**body, "design": 5}, format="json").status_code == 400
+
+
+def test_equalise_needs_the_page_right(api, admin):
+    from apps.access.models import Role
+
+    role = Role.objects.create(name="Chizmasiz")
+    admin.post(f"{API}/users/", {"username": "begona", "first_name": "Begona", "password": "password123",
+                                 "role_ids": [role.pk]}, format="json")
+    body = {"system_id": _system(admin)["id"], "design": WINDOW, "path": "root", "by": "axis"}
+    assert login(api, "begona", "password123").post(f"{K}/constructions/equalise/", body,
+                                                    format="json").status_code == 403

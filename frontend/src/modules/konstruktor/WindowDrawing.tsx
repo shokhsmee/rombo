@@ -1,7 +1,11 @@
 // The construction as the workshop draws it: profile colour, glass openings, sashes with opening marks
 // (the triangle points at the hinge side), sizes along the edges. Coordinates are millimetres.
+import type { ReactNode, SVGProps } from "react";
+
 import type { EngineCell } from "./api";
-import { dimChains, layout, pathKey, railsOf, type Chain, type Design, type LeafBox, type Path, type Sash } from "./design";
+import {
+  dimChains, layout, mm, neighbourOf, pathKey, railsOf, type Chain, type Design, type Dim, type LeafBox, type Path, type Sash,
+} from "./design";
 
 export type Widths = { frame: number; mullion: number; sash: number; overlap: number };
 export const DEFAULT_WIDTHS: Widths = { frame: 60, mullion: 80, sash: 76, overlap: 8 };
@@ -13,11 +17,13 @@ type Props = {
   errorPath?: string | null;
   cells?: EngineCell[]; // engine output: glass sizes to print in the cells
   onSelect?: (path: Path, kind: "leaf" | "split") => void;
+  onDim?: (dim: Dim, at: DOMRect) => void; // a number on a dimension line was clicked
+  editing?: Dim | null; // the number being typed over: it and the part that gives way are marked
   compact?: boolean; // thumbnail: no dimensions, no labels
   className?: string;
 };
 
-export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, errorPath, cells, onSelect, compact, className = "" }: Props) {
+export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, errorPath, cells, onSelect, onDim, editing, compact, className = "" }: Props) {
   const { leaves, imposts } = layout(design);
   const { w, h } = design;
   const big = Math.max(w, h);
@@ -33,10 +39,11 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
   const bands = sliding.map((l) => (Math.max(...railsOf(l.cell.sash!)) + 1) * railStep);
   const padTop = sliding.length ? font + bands.reduce((a, b) => a + b, 0) : pad;
   const vb = `${-pad} ${-padTop} ${w + pad + padRight} ${h + padTop + padBottom}`;
+  const dimProps = (dim: Dim, state?: DimState) => ({ font, state, onClick: onDim ? (at: DOMRect) => onDim(dim, at) : undefined });
   const engineCell = (n: number) => cells?.find((c) => c.n === n);
 
   return (
-    <svg viewBox={vb} className={`select-none ${className}`} role="img" aria-label={`Konstruksiya ${w} × ${h} mm`}>
+    <svg viewBox={vb} className={`select-none ${className}`} role={onSelect || onDim ? "group" : "img"} aria-label={`Konstruksiya ${w} × ${h} mm`}>
       <defs>
         <pattern id="lambri" width={60} height={60} patternUnits="userSpaceOnUse">
           <line x1={0} y1={0} x2={60} y2={0} className="stroke-line-strong" strokeWidth={6} />
@@ -78,14 +85,20 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
         );
       })}
 
+      {editing?.kind === "part" && <EditedParts design={design} dim={editing} />}
+
       {!compact && (
-        <g className="fill-muted stroke-muted" style={{ fontSize: font }}>
-          <DimH x1={0} x2={w} y={h + font * 1.4 + font * 1.6 * across.rows} label={w} font={font} strong />
-          <DimV y1={0} y2={h} x={w + font * 1.6 + font * 1.9 * down.rows} label={h} font={font} strong />
+        <g style={{ fontSize: font }}>
+          <DimH x1={0} x2={w} y={h + font * 1.4 + font * 1.6 * across.rows} label={w} strong
+            {...dimProps({ kind: "outer", dir: "v" }, editing?.kind === "outer" && editing.dir === "v" ? "edit" : undefined)} />
+          <DimV y1={0} y2={h} x={w + font * 1.6 + font * 1.9 * down.rows} label={h} strong
+            {...dimProps({ kind: "outer", dir: "h" }, editing?.kind === "outer" && editing.dir === "h" ? "edit" : undefined)} />
           {across.chains.flatMap((c, i) => spans(c).map(([a, b], j) => (
-            <DimH key={`v${i}-${j}`} x1={a} x2={b} y={h + font * 1.4 + font * 1.6 * c.row} label={b - a} font={font} />)))}
+            <DimH key={`v${i}-${j}`} x1={a} x2={b} y={h + font * 1.4 + font * 1.6 * c.row} label={c.sizes[j]}
+              {...(c.paths.length ? dimProps({ kind: "part", dir: "v", paths: c.paths, index: j }, stateOf(c, "v", j, editing)) : { font })} />)))}
           {down.chains.flatMap((c, i) => spans(c).map(([a, b], j) => (
-            <DimV key={`h${i}-${j}`} y1={a} y2={b} x={w + font * 1.6 + font * 1.9 * c.row} label={b - a} font={font} />)))}
+            <DimV key={`h${i}-${j}`} y1={a} y2={b} x={w + font * 1.6 + font * 1.9 * c.row} label={c.sizes[j]}
+              {...(c.paths.length ? dimProps({ kind: "part", dir: "h", paths: c.paths, index: j }, stateOf(c, "h", j, editing)) : { font })} />)))}
         </g>
       )}
     </svg>
@@ -98,33 +111,86 @@ function spans(c: Chain): [number, number][] {
   return c.sizes.map((size) => [pos, (pos += size)]);
 }
 
-/** 766.666 → 766.67, 940 → 940 */
-const mm = (v: number) => Number(v.toFixed(2));
+type DimState = "edit" | "gives";
+type DimProps = { label: number; font: number; strong?: boolean; state?: DimState; onClick?: (at: DOMRect) => void };
 
-function DimH({ x1, x2, y, label, font, strong }: { x1: number; x2: number; y: number; label: number; font: number; strong?: boolean }) {
-  const t = font * 0.25;
+/** The number being typed over, or the one that changes with it. */
+function stateOf(c: Chain, dir: "v" | "h", j: number, editing?: Dim | null): DimState | undefined {
+  if (editing?.kind !== "part" || editing.dir !== dir || pathKey(editing.paths[0]) !== pathKey(c.paths[0])) return undefined;
+  if (editing.index === j) return "edit";
+  return neighbourOf(c, editing.index) === j ? "gives" : undefined;
+}
+
+/** The part being typed over (accent) and the neighbour that gives way (warn), over the drawing. */
+function EditedParts({ design, dim }: { design: Design; dim: Extract<Dim, { kind: "part" }> }) {
+  const keys = dim.paths.map(pathKey);
   return (
-    <g strokeWidth={font * 0.05}>
-      <line x1={x1} y1={y} x2={x2} y2={y} />
-      <line x1={x1} y1={y - t} x2={x1} y2={y + t} />
-      <line x1={x2} y1={y - t} x2={x2} y2={y + t} />
-      <text x={(x1 + x2) / 2} y={y - font * 0.3} textAnchor="middle" stroke="none"
-        className={strong ? "fill-ink font-semibold" : ""}>{mm(label)}</text>
+    <g className="pointer-events-none">
+      {layout(design).splits.filter((s) => keys.includes(pathKey(s.path))).flatMap((s) =>
+        [dim.index, neighbourOf(s.cell, dim.index)].map((i, k) => {
+          const pos = s.cell.sizes.slice(0, i).reduce((a, b) => a + b, 0), size = s.cell.sizes[i];
+          return (
+            <rect key={`${pathKey(s.path)}-${i}`} className={k ? "fill-warn/20" : "fill-accent/20"}
+              x={dim.dir === "v" ? s.x + pos : s.x} y={dim.dir === "v" ? s.y : s.y + pos}
+              width={dim.dir === "v" ? size : s.w} height={dim.dir === "v" ? s.h : size} />
+          );
+        }))}
     </g>
   );
 }
 
-function DimV({ y1, y2, x, label, font, strong }: { y1: number; y2: number; x: number; label: number; font: number; strong?: boolean }) {
-  const t = font * 0.25;
-  const cy = (y1 + y2) / 2;
+const DIM_TONE: Record<DimState, string> = { edit: "fill-accent stroke-accent", gives: "fill-warn stroke-warn" };
+
+/** One dimension line with its number. The number is a button when it can be typed over. */
+function DimGroup({ label, font, strong, state, onClick, box, text, children }: DimProps & {
+  box: { x: number; y: number; width: number; height: number }; text: SVGProps<SVGTextElement>; children: ReactNode;
+}) {
+  const tone = state ? DIM_TONE[state] : "fill-muted stroke-muted";
+  const open = (el: Element) => onClick?.(el.getBoundingClientRect());
+  const number = (
+    <text {...text} textAnchor="middle" stroke="none"
+      className={`${state ? "font-semibold" : strong ? "fill-ink font-semibold" : ""} ${onClick && !state ? "group-hover:fill-accent" : ""}`}>{mm(label)}</text>
+  );
   return (
-    <g strokeWidth={font * 0.05}>
+    <g strokeWidth={font * 0.05} className={tone}>
+      {children}
+      {!onClick ? number : (
+        <g role="button" tabIndex={0} aria-label={`${mm(label)} mm — o'zgartirish`} className="group cursor-pointer"
+          onClick={(e) => { e.stopPropagation(); open(e.currentTarget); }}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e.currentTarget); } }}>
+          <rect {...box} rx={font * 0.15} stroke="none" className="fill-transparent group-hover:fill-accent/10" />
+          {number}
+        </g>
+      )}
+    </g>
+  );
+}
+
+/** Room a number takes along its line: digits plus a little, so it is easy to hit. */
+const labelLength = (label: number, font: number) => (String(mm(label)).length * 0.6 + 0.8) * font;
+
+function DimH({ x1, x2, y, ...rest }: DimProps & { x1: number; x2: number; y: number }) {
+  const { font, label } = rest;
+  const t = font * 0.25, cx = (x1 + x2) / 2, len = labelLength(label, font);
+  return (
+    <DimGroup {...rest} text={{ x: cx, y: y - font * 0.3 }} box={{ x: cx - len / 2, y: y - font * 1.25, width: len, height: font * 1.25 }}>
+      <line x1={x1} y1={y} x2={x2} y2={y} />
+      <line x1={x1} y1={y - t} x2={x1} y2={y + t} />
+      <line x1={x2} y1={y - t} x2={x2} y2={y + t} />
+    </DimGroup>
+  );
+}
+
+function DimV({ y1, y2, x, ...rest }: DimProps & { y1: number; y2: number; x: number }) {
+  const { font, label } = rest;
+  const t = font * 0.25, cy = (y1 + y2) / 2, len = labelLength(label, font);
+  return (
+    <DimGroup {...rest} box={{ x, y: cy - len / 2, width: font * 1.1, height: len }}
+      text={{ x: x + font * 0.35, y: cy, dominantBaseline: "middle", transform: `rotate(90 ${x + font * 0.35} ${cy})` }}>
       <line x1={x} y1={y1} x2={x} y2={y2} />
       <line x1={x - t} y1={y1} x2={x + t} y2={y1} />
       <line x1={x - t} y1={y2} x2={x + t} y2={y2} />
-      <text x={x + font * 0.35} y={cy} dominantBaseline="middle" stroke="none" transform={`rotate(90 ${x + font * 0.35} ${cy})`}
-        textAnchor="middle" className={strong ? "fill-ink font-semibold" : ""}>{mm(label)}</text>
-    </g>
+    </DimGroup>
   );
 }
 

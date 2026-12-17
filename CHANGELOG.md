@@ -2,6 +2,24 @@
 
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
+## 2026-12-18
+- `add-drawings-menu`: sidebar → Savdo → "Chizmalar" (/drawings) lists the constructions of every Loyiha
+  (thumbnail, Loyiha and client, size, m², system; search, system filter). "Yangi chizma" starts a drawing for an
+  existing editable Loyiha or opens a draft Loyiha (name + client) in the same dialog. Construction rows in the
+  API carry their Loyiha. Why: a drawing could only be reached from inside a Loyiha card.
+- `adopt-profstroy-builder`, step 1 (typing sizes):
+  - Any number on a dimension line of the drawing can be clicked and typed over; the part that gives way is marked.
+  - "Aniq o'lcham bilan…" divides a cell at N mm from either side, every N mm, or into n equal parts.
+  - "Teng bo'lish" by glass, by light opening or by axis: `POST /konstruktor/constructions/equalise/`.
+  - A new construction starts with the system, glass and product type of the Loyiha's last one. Choosing a system
+    with another price list clears glass picked from the old list (it was priced silently before).
+  - "Qo'shni katak bilan birlashtirish" takes away one impost, not the whole row.
+  - Fixed: undo right after dividing a cell blanked the page and lost the drawing; resizing a part of a balcony
+    block was refused because the windows inside did not follow.
+  - Why: equal parts to the impost axis give unequal glass, and exact sizes took several steps in a side panel.
+- `docs/reference/profstroy-method.md`: how ProfStroy 4 lets a user draw and how it derives sizes, restated for
+  the konstruktor. Why: the next builder change is modelled on it.
+
 ## 2026-12-16
 - `add-drawing-sheet`:
   - Konstruktor draws sliding (razdvijnoy) openings: 2–8 panels from the centre, left or right, with a plan view; the

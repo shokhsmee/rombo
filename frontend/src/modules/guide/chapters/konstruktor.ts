@@ -28,6 +28,7 @@ export const CHAPTERS: GuideSection[] = [
           ],
         },
         points: [
+          "Menyudan ham kirish mumkin: Savdo → «Chizmalar». U yerda barcha Loyihalarning chizmalari bir ro'yxatda turadi; «Yangi chizma» mavjud Loyihani tanlash yoki shu yerning o'zida yangi Loyiha (nomi va mijoz) ochishni so'raydi, keyin konstruktor ochiladi.",
           "Konstruksiya qo'shilganda Loyihaning «Buyurtma turi» jadvali (m² va soni) chizmalardan o'zi to'ladi.",
           "«Xaridda» bosqichidan boshlab chizmalar qulflanadi — tugmalar ko'rinmaydi.",
         ],
@@ -77,7 +78,8 @@ export const CHAPTERS: GuideSection[] = [
           ],
         },
         points: [
-          "«Qo'shni kataklar bilan birlashtirish» — impostni olib tashlab, ikki katakni bittaga qaytaradi.",
+          "«Aniq o'lcham bilan…» — impostni chapdan yoki o'ngdan (tepadan yoki pastdan) kerakli masofaga qo'yadi, har necha mm da takrorlaydi yoki katakni teng qismlarga bo'ladi.",
+          "«Qo'shni katak bilan birlashtirish» — impostni olib tashlab, ikki katakni bittaga qaytaradi.",
           "Har katak kamida 150 mm bo'lishi kerak — juda kichik bo'lsa, tizim ogohlantiradi.",
         ],
       },
@@ -102,13 +104,18 @@ export const CHAPTERS: GuideSection[] = [
       },
       {
         h: "4-qadam: qismlar o'lchami (impost)",
-        text: "Kataklar orasidagi chiziq — impost. Uni bosing va qismlarning aniq o'lchamini yozing.",
+        text: "Eng tezi — chizmadagi o'lcham sonini bosib, yangisini yozish va Enter. Ko'k — o'zgarayotgan qism, sariq — moslashadigan qo'shnisi. Yoki kataklar orasidagi impostni bosing va o'lchamlarni o'ng tomonda yozing.",
+        points: [
+          "«Teng bo'lish» uch xil: «Oyna» — oynalar bir xil; «Yorug' joy» — profillar orasidagi ochiq joy bir xil; «O'q» — impost o'qlari orasi bir xil.",
+          "Qismlar o'q bo'yicha teng bo'lsa ham, oynalar teng chiqmaydi: chetdagi qismdan rom ko'proq joy oladi. Bir xil oyna kerak bo'lsa — «Oyna» ni bosing.",
+          "Tashqi eni va bo'yini ham chizmadagi sonni bosib o'zgartirish mumkin.",
+        ],
         shot: {
           img: "impost",
           caption: "Impost tanlangan",
           marks: [
             "Tanlangan impost — ko'k",
-            "Har ustun (yoki qator) o'lchami, mm: bittasini o'zgartirsangiz, qo'shnisi moslashadi. «Teng bo'lish» — barchasi teng",
+            "Har ustun (yoki qator) o'lchami, mm: bittasini o'zgartirsangiz, qo'shnisi moslashadi. Pastida «Teng bo'lish»",
           ],
         },
       },

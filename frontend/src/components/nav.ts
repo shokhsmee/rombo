@@ -10,6 +10,7 @@ import {
   Building,
   Building2,
   ClipboardList,
+  DraftingCompass,
   Factory,
   FileSpreadsheet,
   FileText,
@@ -54,6 +55,7 @@ export const NAV: NavGroup[] = [
     icon: Handshake,
     items: [
       { page: "projects", label: "Loyihalar", to: "/projects", icon: FileText },
+      { page: "constructions", label: "Chizmalar", to: "/drawings", icon: DraftingCompass },
       { page: "clients", label: "Mijozlar", to: "/clients", icon: Building2 },
     ],
   },

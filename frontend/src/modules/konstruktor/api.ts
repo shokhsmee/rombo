@@ -73,6 +73,8 @@ export type Preview = Priced & { result: EngineResult };
 
 export type Construction = {
   id: number; code: string; project_id: number; system_id: number; system: { id: number; name: string; price_list_id: number };
+  /** the Loyiha it belongs to: shown on the drawings list */
+  project: { id: number; code: string; name: string; status: string; client: { id: number; name: string } };
   product_type_id: number | null; product_type: RefShort | null; name: string; sort_order: number; count: number;
   design: Design; result: EngineResult; area_m2: string; size_label: string; notes: string; updated_at: string;
 };
@@ -96,6 +98,16 @@ export function usePreview() {
   return useMutation({
     mutationFn: async (body: { system_id: number; design: Design; count: number }) =>
       (await api.post<Preview>("/konstruktor/constructions/preview/", body)).data,
+  });
+}
+
+/** What becomes equal between the parts of a split. */
+export type EqualiseBy = "glass" | "opening" | "axis";
+
+export function useEqualise() {
+  return useMutation({
+    mutationFn: async (body: { system_id: number; design: Design; path: string; by: EqualiseBy }) =>
+      (await api.post<{ design: Design }>("/konstruktor/constructions/equalise/", body)).data.design,
   });
 }
 

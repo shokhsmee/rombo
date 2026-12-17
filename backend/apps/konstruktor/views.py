@@ -12,6 +12,7 @@ from apps.konstruktor import services
 from apps.konstruktor.models import Construction, ProfileSystem
 from apps.konstruktor.serializers import (
     ConstructionSerializer,
+    EqualiseSerializer,
     PreviewSerializer,
     SystemListSerializer,
     SystemSerializer,
@@ -57,16 +58,17 @@ class ConstructionViewSet(ServiceModelViewSet):
     page_key = Pages.CONSTRUCTIONS
     serializer_class = ConstructionSerializer
     filterset_fields = ["project", "system"]
-    search_fields = ["code", "name"]
+    search_fields = ["code", "name", "project__code", "project__name", "project__client__name"]
+    ordering_fields = ["updated_at", "code", "area_m2"]
     ordering = ["project_id", "sort_order", "id"]
-    permission_action_map = {"duplicate": Action.CREATE, "preview": Action.VIEW}
+    permission_action_map = {"duplicate": Action.CREATE, "preview": Action.VIEW, "equalise": Action.VIEW}
 
     service_create = services.construction_create
     service_update = services.construction_update
     service_delete = services.construction_delete
 
     def get_queryset(self):
-        return Construction.objects.select_related("system", "product_type", "project")
+        return Construction.objects.select_related("system", "product_type", "project__client")
 
     @action(detail=True, methods=["post"])
     def duplicate(self, request, pk=None):
@@ -78,6 +80,12 @@ class ConstructionViewSet(ServiceModelViewSet):
         s = PreviewSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         return Response(services.preview(**s.validated_data))
+
+    @action(detail=False, methods=["post"])
+    def equalise(self, request):
+        s = EqualiseSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        return Response(services.equalise(**s.validated_data))
 
 
 def _project(pk) -> Project:

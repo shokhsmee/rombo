@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from apps.konstruktor.engine import EQUALISE_BY
 from apps.konstruktor.models import Construction, ProfileSystem, ProfileSystemItem, Role, role_unit
 from apps.pricing.models import PriceList, PriceListItem
 from apps.projects.models import Project
@@ -65,6 +66,7 @@ class ConstructionSerializer(serializers.ModelSerializer):
     product_type_id = serializers.PrimaryKeyRelatedField(
         source="product_type", queryset=RefItem.objects.filter(kind=RefKind.PRODUCT_TYPE), allow_null=True,
         required=False)
+    project = serializers.SerializerMethodField()
     system = serializers.SerializerMethodField()
     product_type = RefShortSerializer(read_only=True)
     count = serializers.IntegerField(min_value=1, max_value=999, required=False)
@@ -72,9 +74,15 @@ class ConstructionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Construction
-        fields = ["id", "code", "project_id", "system_id", "system", "product_type_id", "product_type", "name",
-                  "sort_order", "count", "design", "result", "area_m2", "size_label", "notes", "updated_at"]
+        fields = ["id", "code", "project_id", "project", "system_id", "system", "product_type_id", "product_type",
+                  "name", "sort_order", "count", "design", "result", "area_m2", "size_label", "notes", "updated_at"]
         read_only_fields = ["code", "result", "area_m2", "size_label"]
+
+    def get_project(self, obj) -> dict:
+        """The Loyiha the drawing belongs to, for the drawings list (add-drawings-menu)."""
+        p = obj.project
+        return {"id": p.pk, "code": p.code, "name": p.name, "status": p.status,
+                "client": {"id": p.client_id, "name": p.client.name}}
 
     def get_system(self, obj) -> dict:
         return {"id": obj.system_id, "name": obj.system.name, "price_list_id": obj.system.price_list_id}
@@ -84,6 +92,13 @@ class PreviewSerializer(serializers.Serializer):
     system_id = serializers.PrimaryKeyRelatedField(source="system", queryset=ProfileSystem.objects.all())
     design = serializers.JSONField()
     count = serializers.IntegerField(min_value=1, max_value=999, default=1)
+
+
+class EqualiseSerializer(serializers.Serializer):
+    system_id = serializers.PrimaryKeyRelatedField(source="system", queryset=ProfileSystem.objects.all())
+    design = serializers.JSONField()
+    path = serializers.CharField(max_length=200)
+    by = serializers.ChoiceField(choices=EQUALISE_BY)
 
 
 def role_choices() -> list[dict]:
