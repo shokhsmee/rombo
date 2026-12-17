@@ -32,7 +32,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from apps.konstruktor.engine import Params, is_shtulp, part_edges, sash_edges
+from apps.konstruktor.engine import SIDE_HUNG, Params, is_shtulp, part_edges, sash_edges
 
 FONT, BOLD = "RomboSheet", "RomboSheet-Bold"
 _FONTS = Path(__file__).parent / "fonts"
@@ -62,6 +62,8 @@ SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiya
               "sliding": "Razdvijnoy"}
 HINGE_LABEL = {"left": "chap", "right": "o'ng", "top": "tepa", "bottom": "past"}
 FILL_LABEL = {"panel": "Panel", "lambri": "Lambri"}
+VIEW = "Ichkaridan ko'rinish"  # the side the handles are on; hinge sides are named from here
+DIMS = ("all", "overall", "none")  # size rows on the drawing: every part, the outer size only, nothing
 
 
 @dataclass
@@ -86,6 +88,7 @@ class SheetData:
     summary: dict  # services.price_lines
     glass_names: dict[int, str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    dims: str = "all"  # one of DIMS; the data pages always have every size
 
 
 def _register_fonts() -> None:
@@ -99,6 +102,11 @@ def num(v: float, digits: int = 2) -> str:
     """766.666 → "766.67", 940.0 → "940"."""
     s = f"{float(v):.{digits}f}"
     return s.rstrip("0").rstrip(".") if "." in s else s
+
+
+def filling_name(g: dict, names: dict[int, str]) -> str:
+    """What a row of `result.glass` or `result.fills` is called."""
+    return FILL_LABEL.get(g.get("fill"), "") or names.get(g.get("item")) or "Oyna"
 
 
 # ------------------------------------------------------------------ geometry (mm, y down, pure)
@@ -120,7 +128,7 @@ class Chain:
 @dataclass
 class Layout:
     leaves: list[dict]  # rectangle, what the profiles take on each side, filling, own sash
-    framed: list[dict]  # sashes that hold imposts: outer box and the opening inside
+    framed: list[dict]  # sashes that hold imposts: their first cell, outer box and the opening inside
     shtulps: list[tuple[float, float, float, float]]
     across: list[Chain]
     down: list[Chain]
@@ -147,7 +155,7 @@ def layout(design: dict, p: Params) -> Layout:
             if sash:
                 left, top, right, bottom = (e - p.sash_overlap for e in edges)
                 edges, in_sash = sash_edges(edges, p), True
-                framed.append({"sash": sash, "outer": (x + left, y + top, w - left - right, h - top - bottom),
+                framed.append({"sash": sash, "first": len(leaves) + 1, "outer": (x + left, y + top, w - left - right, h - top - bottom),
                                "inner": (x + edges[0], y + edges[1], w - edges[0] - edges[2], h - edges[1] - edges[3])})
             sizes = [float(s) for s in cell["sizes"]]
             pos = 0.0
@@ -192,22 +200,33 @@ def stack(chains: list[Chain]) -> list[list[Chain]]:
 class Plan:
     """A construction with the paper space its sizes need around it."""
 
-    def __init__(self, item: Item):
-        self.item = item
+    def __init__(self, item: Item, dims: str = "all", glass_names: dict[int, str] | None = None):
+        self.item, self.dims = item, dims
         self.w, self.h = float(item.design["w"]), float(item.design["h"])
         self.layout = layout(item.design, item.params)
         self.leaves = self.layout.leaves
-        self.top = stack([c for c in self.layout.across if c.near])
-        self.bottom = stack([c for c in self.layout.across if not c.near])
-        self.left = stack([c for c in self.layout.down if c.near])
-        self.right = stack([c for c in self.layout.down if not c.near])
+        across, down = (self.layout.across, self.layout.down) if dims == "all" else ([], [])
+        self.top = stack([c for c in across if c.near])
+        self.bottom = stack([c for c in across if not c.near])
+        self.left = stack([c for c in down if c.near])
+        self.right = stack([c for c in down if not c.near])
+        # by cell: what fills it and its cut size; the panels of a sliding cell are alike
+        self.panes: dict[int, tuple[str, str]] = {}
+        for g in (*item.result.get("glass", []), *item.result.get("fills", [])):
+            self.panes.setdefault(g["cell"], (f"{num(g['w'], 1)} × {num(g['h'], 1)}", filling_name(g, glass_names or {})))
         self.rails = [c["rails"] if c.get("rails") else None for c in item.result.get("cells", [])]
         bands = [max(r) for r in self.rails if r]
         self.plan_height = sum(b * RAIL_STEP + 2 * mm for b in bands) + (1.5 * mm if bands else 0)
         self.pad_top = 6 * mm + self.plan_height + ROW * len(self.top) + (1 * mm if self.top else 0)
-        self.pad_bottom = ROW * (len(self.bottom) + 1) + 1 * mm
-        self.pad_left = ROW * (len(self.left) + 1) + 1 * mm
+        outer = 0 if dims == "none" else 1
+        self.pad_bottom = ROW * (len(self.bottom) + outer) + 1 * mm
+        self.pad_left = ROW * (len(self.left) + outer) + 1 * mm
         self.pad_right = ROW * len(self.right) + 1 * mm
+
+    def sash_height(self, n: int) -> float | None:
+        """Of the sash cell n belongs to, as it was calculated: the system's numbers may have changed since."""
+        cells = self.item.result.get("cells", [])
+        return (cells[n - 1].get("sash_size") or [None, None])[1] if n <= len(cells) else None
 
     def scale_in(self, bw: float, bh: float) -> float:
         return min((bw - self.pad_left - self.pad_right) / self.w, (bh - self.pad_top - self.pad_bottom) / self.h)
@@ -305,6 +324,97 @@ def _size_down(c, y1, y2, x, label, *, edge, bold=False) -> None:
     c.restoreState()
 
 
+def _mitres(c, outer, inner) -> None:
+    """The 45° joints of a frame or a sash: from its outer corners to its inner ones. Both are (x, y, w, h) on paper."""
+    (x, y, w, h), (ix, iy, iw, ih) = outer, inner
+    c.setStrokeColor(INK)
+    c.setLineWidth(0.3)
+    c.lines([(x, y, ix, iy), (x + w, y, ix + iw, iy), (x, y + h, ix, iy + ih), (x + w, y + h, ix + iw, iy + ih)])
+
+
+def handle_height(sash: dict, height: float) -> float | None:
+    """mm from the sash bottom; None for a sash whose handle is not on its side."""
+    if sash["type"] not in SIDE_HUNG:
+        return None
+    at = (sash.get("handle") or {}).get("at", "middle")
+    return height / 2 if at == "middle" else float(at)
+
+
+def _meets(a: tuple, b: tuple) -> bool:
+    """Whether two boxes (x, y, w, h) overlap."""
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def _handle(c, sash, outer, inner, s, height: float | None, taken: list[tuple]) -> None:
+    """The handle opposite the hinges, with its height. `outer`, `inner`: the sash and its opening on paper;
+    `height`: the sash's, mm. The number keeps clear of the boxes in `taken` and joins them."""
+    (x, y, w, h), (ix, _, iw, _) = outer, inner
+    b = ix - x  # visible sash width
+    thick, long = max(b * 0.45, 0.5 * mm), max(b * 2, 2.6 * mm)
+    c.setFillColor(INK)
+    at = handle_height(sash, height or h / s)
+    if at is None:  # tilt: in the middle of the side that opens
+        cy = y + b / 2 if sash.get("hinge") == "top" else y + h - b / 2
+        c.rect(x + w / 2 - long / 2, cy - thick / 2, long, thick, stroke=0, fill=1)
+        return
+    left = sash.get("hinge", "left") == "right"
+    cx, cy = (x + b / 2 if left else x + w - b / 2), y + at * s
+    low = min(max(cy - long / 2, y), y + h - long)  # the glyph stays on the sash, the number is exact
+    c.rect(cx - thick / 2, low, thick, long, stroke=0, fill=1)
+    text, size = num(at, 1), 5.5
+    need = pdfmetrics.stringWidth(text, FONT, size) + 1.2 * mm
+    if need + 1.5 * mm > iw:
+        return
+    lowest, highest = y + b + 1.8 * mm, y + h - b - 1.8 * mm
+    cy = min(max(cy, lowest), highest)
+    nx = ix + 0.7 * mm if left else ix + iw - need - 0.7 * mm
+    # the nearest free place beside the handle; none in a very low sash: the number is in the data pages
+    spots = (cy + sign * k * 0.4 * mm for k in range(16) for sign in (1, -1))
+    note = next((box for box in ((nx, v - 1.3 * mm, need, 2.6 * mm) for v in spots if lowest <= v <= highest)
+                 if not any(_meets(box, t) for t in taken)), None)
+    if note is None:
+        return
+    taken.append(note)
+    c.setFillColor(colors.white)
+    c.setStrokeColor(MUTED)
+    c.setLineWidth(0.25)
+    c.rect(*note, stroke=1, fill=1)
+    c.setFillColor(INK)
+    c.setFont(FONT, size)
+    c.drawCentredString(note[0] + need / 2, note[1] + 1.3 * mm - size * 0.35, text)
+
+
+PANE_LEAST = 9 * mm  # lowest opening with room for the size and name at its foot
+
+
+def _centre(y, h) -> float:
+    """Where the mark in the middle of a pane goes: a little up in a low one, clear of the text at its foot."""
+    return y + h / 2 if h < PANE_LEAST else max(y + h / 2, y + 7.3 * mm)
+
+
+def _pane(c, size: str, name: str, fill: str, x, y, w, h, taken: list[tuple]) -> None:
+    """Cut size and name of the filling at the foot of its opening. Left out where it has no room or would cover
+    something else (`taken`): the data pages have it."""
+    room = w - 2 * mm
+    if h < PANE_LEAST or pdfmetrics.stringWidth(size, BOLD, 4.8) > room:
+        return
+    fs = _fit(size, BOLD, 6, room, 4.8)
+    fn = _fit(name, FONT, 5.5, room, 4.5)
+    name = _clip(name, FONT, fn, room)
+    wide = max(pdfmetrics.stringWidth(size, BOLD, fs), pdfmetrics.stringWidth(name, FONT, fn)) + 1 * mm
+    bx, by, bh = x + w / 2 - wide / 2, y + 0.7 * mm, 5 * mm
+    if any(_meets((bx, by, wide, bh), t) for t in taken):
+        return
+    c.setFillColor(GLASS if fill == "glass" else PANEL)  # hides the opening lines behind the text
+    c.rect(bx, by, wide, bh, stroke=0, fill=1)
+    c.setFillColor(INK)
+    c.setFont(BOLD, fs)
+    c.drawCentredString(x + w / 2, y + 3.6 * mm, size)
+    c.setFillColor(MUTED)
+    c.setFont(FONT, fn)
+    c.drawCentredString(x + w / 2, y + 1.3 * mm, name)
+
+
 def _filling(c, fill, x, y, w, h) -> None:
     c.setStrokeColor(INK)
     c.setLineWidth(0.35)
@@ -318,7 +428,7 @@ def _filling(c, fill, x, y, w, h) -> None:
             pos += step
 
 
-def _opening_marks(c, sash, x, y, w, h) -> None:
+def _opening_marks(c, sash, x, y, w, h, taken: list[tuple]) -> None:
     """Lines meet at the hinge side, as in the editor; solid when it opens outwards, dashed inwards."""
     kind, hinge = sash["type"], sash.get("hinge", "left")
     c.setStrokeColor(ARROW)
@@ -335,18 +445,20 @@ def _opening_marks(c, sash, x, y, w, h) -> None:
         c.line(x, far, x + w / 2, apex)
         c.line(x + w, far, x + w / 2, apex)
     c.setDash()
-    _net_mark(c, sash, x, y, w)
+    _net_mark(c, sash, x, y + h, w, taken)
 
 
-def _net_mark(c, sash, x, y, w) -> None:
-    """"M" in the lower right corner: this sash gets a mosquito net."""
+def _net_mark(c, sash, x, top, w, taken: list[tuple]) -> None:
+    """"M" in the upper right corner, as in the editor: this sash gets a mosquito net."""
     if sash.get("net"):
         c.setFillColor(INK)
         c.setFont(BOLD, 7)
-        c.drawRightString(x + w - 1 * mm, y + 1 * mm, "M")
+        y = top - (3.2 if w > 9.5 * mm else 6.2) * mm  # under the cell number when there is no room beside it
+        c.drawRightString(x + w - 1 * mm, y, "M")
+        taken.append((x + w - 3.2 * mm, y - 0.2 * mm, 2.4 * mm, 2.4 * mm))
 
 
-def _tag(c, text, x, y, w, h) -> None:
+def _tag(c, text, x, y, w, h, taken: list[tuple]) -> None:
     """The cell number the data pages refer to, in the upper left corner of the filling."""
     size = 5.5
     need = pdfmetrics.stringWidth(text, BOLD, size) + 1.6 * mm
@@ -359,10 +471,12 @@ def _tag(c, text, x, y, w, h) -> None:
     c.setFillColor(INK)
     c.setFont(BOLD, size)
     c.drawCentredString(x + 0.7 * mm + need / 2, y + h - 2.8 * mm, text)
+    taken.append((x + 0.7 * mm, y + h - 3.5 * mm, need, 2.8 * mm))
 
 
-def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> None:
-    """(ox, oy) is the upper left corner of the frame on paper."""
+def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float, taken: list[tuple], handles: list[tuple]) -> list[tuple]:
+    """(ox, oy) is the upper left corner of the frame on paper. Returns the boxes of its filling on paper; its marks go
+    into `taken` and its handle into `handles`, to draw when all marks are known."""
     p, inset = plan.item.params, leaf["edges"]
     x, y = leaf["x"] + inset[0], leaf["y"] + inset[1]
     w = max(leaf["w"] - inset[0] - inset[2], 1)
@@ -376,16 +490,16 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> 
         box = paper(x, y, w, h)
         _filling(c, leaf["fill"], *box)
         if leaf["fill"] == "glass" and not leaf["in_sash"]:
-            cx, cy, r = box[0] + box[2] / 2, box[1] + box[3] / 2, 1.1 * mm
+            cx, cy, r = box[0] + box[2] / 2, _centre(box[1], box[3]), 1.1 * mm
             c.setStrokeColor(FIXED)
             c.setLineWidth(1)
             c.line(cx - r, cy - r, cx + r, cy + r)
             c.line(cx - r, cy + r, cx + r, cy - r)
-        _tag(c, str(n), *box)
-        return
+        _tag(c, str(n), *box, taken)
+        return [box]
 
     if sash["type"] == "sliding":
-        panels = sash["panels"]
+        panels, boxes = sash["panels"], []
         pw = w / panels
         for k in range(panels):
             px, py, pww, phh = paper(x + k * pw, y, pw, h)
@@ -394,30 +508,35 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> 
             c.setLineWidth(0.6)
             c.rect(px, py, pww, phh, stroke=1, fill=1)
             b = min(p.sash_width, pw / 4, h / 4) * s
-            _filling(c, leaf["fill"], px + b, py + b, pww - 2 * b, phh - 2 * b)
-            cx, cy, half = px + pww / 2, py + phh / 2, min(2.6 * mm, (pww - 2 * b) * 0.38)
+            boxes.append((px + b, py + b, pww - 2 * b, phh - 2 * b))
+            _mitres(c, (px, py, pww, phh), boxes[-1])
+            _filling(c, leaf["fill"], *boxes[-1])
+            cx, cy, half = px + pww / 2, _centre(py + b, phh - 2 * b), min(2.6 * mm, (pww - 2 * b) * 0.38)
             c.setStrokeColor(ARROW)
             c.setFillColor(ARROW)
             c.setLineWidth(0.9)
             c.line(cx - half * 0.7, cy, cx + half * 0.7, cy)
             _arrow(c, cx - half, cy, -1, 0, half * 0.7, 0.45)
             _arrow(c, cx + half, cy, 1, 0, half * 0.7, 0.45)
-            _tag(c, f"{n}.{k + 1}", px + b, py + b, pww - 2 * b, phh - 2 * b)
-        px, py, pww, _ = paper(x, y, w, h)
-        _net_mark(c, sash, px, py, pww)
-        return
+            _tag(c, f"{n}.{k + 1}", *boxes[-1], taken)
+        _net_mark(c, sash, boxes[-1][0], boxes[-1][1] + boxes[-1][3], boxes[-1][2], taken)
+        return boxes
 
     o = p.sash_overlap
     sx, sy, sw, sh = x - o, y - o, w + 2 * o, h + 2 * o
     c.setStrokeColor(INK)
     c.setFillColor(PROFILE)
     c.setLineWidth(0.6)
-    c.rect(*paper(sx, sy, sw, sh), stroke=1, fill=1)
+    outer = paper(sx, sy, sw, sh)
+    c.rect(*outer, stroke=1, fill=1)
     b = min(p.sash_width, sw / 3, sh / 3)
     box = paper(sx + b, sy + b, sw - 2 * b, sh - 2 * b)
+    _mitres(c, outer, box)
     _filling(c, leaf["fill"], *box)
-    _opening_marks(c, sash, *box)
-    _tag(c, str(n), *box)
+    _opening_marks(c, sash, *box, taken)
+    handles.append((sash, outer, box, plan.sash_height(n)))
+    _tag(c, str(n), *box, taken)
+    return [box]
 
 
 def _plan_view(c, plan: Plan, ox: float, top: float, s: float) -> None:
@@ -461,6 +580,8 @@ def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> No
     c.setFillColor(PROFILE)
     c.setLineWidth(0.9)
     c.rect(ox, bottom, plan.w * s, plan.h * s, stroke=1, fill=1)
+    f = it.params.frame_width
+    _mitres(c, (ox, bottom, plan.w * s, plan.h * s), (ox + f * s, bottom + f * s, (plan.w - 2 * f) * s, (plan.h - 2 * f) * s))
 
     def box(r):
         return ox + r[0] * s, oy - (r[1] + r[3]) * s, r[2] * s, r[3] * s
@@ -473,12 +594,20 @@ def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> No
 
     for sash in plan.layout.framed:
         profile(sash["outer"])
-    for n, leaf in enumerate(plan.leaves, 1):
-        _leaf(c, plan, n, leaf, ox, oy, s)
+        _mitres(c, box(sash["outer"]), box(sash["inner"]))
+    taken: list[tuple] = []  # boxes of text and marks on paper
+    handles: list[tuple] = []
+    panes = [(n, leaf["fill"], _leaf(c, plan, n, leaf, ox, oy, s, taken, handles)) for n, leaf in enumerate(plan.leaves, 1)]
     for sash in plan.layout.framed:
-        _opening_marks(c, sash["sash"], *box(sash["inner"]))
+        _opening_marks(c, sash["sash"], *box(sash["inner"]), taken)
+        handles.append((sash["sash"], box(sash["outer"]), box(sash["inner"]), plan.sash_height(sash["first"])))
     for r in plan.layout.shtulps:
         profile(r)
+    for sash, outer, inner, height in handles:
+        _handle(c, sash, outer, inner, s, height, taken)
+    for n, fill, boxes in panes:  # last: the marks of a divided sash run over its cells
+        for b in boxes if n in plan.panes else ():
+            _pane(c, *plan.panes[n], fill, *b, taken)
 
     for rows, edge, sign in ((plan.top, oy, 1), (plan.bottom, bottom, -1)):
         for i, row in enumerate(rows):
@@ -496,8 +625,9 @@ def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> No
                 for size in ch.sizes:
                     _size_down(c, oy - a * s, oy - (a + size) * s, px, num(size), edge=edge)
                     a += size
-    _size_across(c, ox, right, bottom - ROW * (len(plan.bottom) + 1), num(plan.w), edge=bottom, bold=True)
-    _size_down(c, oy, bottom, ox - ROW * (len(plan.left) + 1), num(plan.h), edge=ox, bold=True)
+    if plan.dims != "none":
+        _size_across(c, ox, right, bottom - ROW * (len(plan.bottom) + 1), num(plan.w), edge=bottom, bold=True)
+        _size_down(c, oy, bottom, ox - ROW * (len(plan.left) + 1), num(plan.h), edge=ox, bold=True)
 
 
 # ------------------------------------------------------------------ pages
@@ -550,6 +680,9 @@ class DrawingPage(Flowable):
             bw = (aw - GAP * (len(row) - 1)) / len(row)  # a short last row is centred
             for i, plan in enumerate(row):
                 draw_plan(c, plan, ax + i * (bw + GAP), top - r * (bh + GAP), bw, s)
+        c.setFillColor(INK)
+        c.setFont(BOLD, 7)
+        c.drawString(SIDE + 2 * mm, 1.5 * mm, VIEW)
         c.setFillColor(MUTED)
         c.setFont(FONT, 6)
         c.drawRightString(w - 2 * mm, 1.5 * mm, f"O'lchamlar mm · M 1:{round(mm / s)} · varaq {self.page}/{self.pages}")
@@ -657,8 +790,7 @@ def glass_rows(items: list[Item], names: dict[int, str]) -> list[list]:
     for it in items:
         groups: dict[tuple, list] = {}
         for g in (*it.result["glass"], *it.result["fills"]):
-            what = FILL_LABEL.get(g.get("fill"), "") or names.get(g.get("item")) or "Oyna"
-            groups.setdefault((what, g["w"], g["h"]), []).append(g)
+            groups.setdefault((filling_name(g, names), g["w"], g["h"]), []).append(g)
         for (what, w, h), gs in groups.items():
             k = len(gs) * it.count
             out.append([it.code, _cells_label([(g["cell"], g.get("panel")) for g in gs]), what,
@@ -681,13 +813,13 @@ def sash_rows(items: list[Item]) -> list[list]:
         sash = cell.get("sash")
         if sash:
             w, h = it.result["cells"][first - 1]["sash_size"]
-            sliding, tilt = sash["type"] == "sliding", sash["type"] == "tilt"
-            at = (sash.get("handle") or {}).get("at", "middle")
+            sliding, at = sash["type"] == "sliding", handle_height(sash, h)
+            middle = (sash.get("handle") or {}).get("at", "middle") == "middle"
             notes = [t for t, on in (("tashqariga", sash.get("out")), ("moskit to'r", sash.get("net"))) if on]
             k = sash["panels"] if sliding else 1
             out.append([it.code, f"{first}–{after - 1}" if after - first > 1 else str(first), SASH_LABEL[sash["type"]],
                         f"{num(w, 1)} × {num(h, 1)}", "—" if sliding else HINGE_LABEL[sash.get("hinge", "left")],
-                        "—" if sliding or tilt else f"o'rtada ({num(h / 2, 0)})" if at == "middle" else num(at),
+                        "—" if at is None else f"o'rtada ({num(at, 1)})" if middle else num(at, 1),
                         ", ".join(notes) or "—", str(k * it.count)])
         return after
 
@@ -748,7 +880,7 @@ def build_pdf(data: SheetData) -> bytes:
     _register_fonts()
     sheet, paper = landscape(A4), A4
     aw, ah = sheet[0] - 2 * MARGIN, sheet[1] - 2 * MARGIN
-    plans = [Plan(i) for i in data.items]
+    plans = [Plan(i, data.dims, data.glass_names) for i in data.items]
     pages = paginate(plans, aw - SIDE - 9 * mm, ah - 8 * mm)
 
     def footer(c, doc):

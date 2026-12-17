@@ -110,6 +110,9 @@ export const CHAPTERS: GuideSection[] = [
         text: "«Chizma PDF» tugmasi Loyiha kartasida (barcha konstruksiyalar) va konstruktorda (bittasi, saqlangandan keyin) bor.",
         points: [
           "Birinchi varaq — o'lchamli chizmalar, mijoz, manzil, m², tizim, oyna va profil rangi.",
+          "Katak ichida — oyna yoki panelning kesim o'lchami va nomi. Ruchka yonidagi son — tabaqa pastidan balandligi, mm.",
+          "Chizma — ichkaridan ko'rinish: «chap» va «o'ng» xona tomondan qaraganda.",
+          "Mijozga o'lchamsiz varaq kerak bo'lsa — Loyihada tugma yonidagi ⌄ dan tanlang. Konstruktorda PDF ekrandagi «O'lchamlar» tanlovi bilan chiqadi.",
           "Keyingi betlar — nechta xlist kerakligi, kesish ro'yxati, oyna o'lchamlari, tabaqalar (ruchka, to'r) va boshqa materiallar. Narx yozilmaydi.",
           "Perfougol, rels, lift va etaj qatorlari bo'sh chiqadi — qo'lda to'ldiriladi.",
         ],

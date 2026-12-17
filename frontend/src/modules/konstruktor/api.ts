@@ -151,10 +151,13 @@ export function useDuplicate() {
   });
 }
 
+/** Size rows on a drawing: every part, the outer size only, or nothing. */
+export type DimRows = "all" | "overall" | "none";
+
 /** The drawing PDF with the workshop data: the whole Loyiha, or one construction. */
 export function useDownloadDrawing(projectId: number) {
   return useMutation({
-    mutationFn: (constructionId?: number) =>
-      download(`/konstruktor/projects/${projectId}/drawing/`, { construction: constructionId }, "Chizma.pdf"),
+    mutationFn: ({ construction, dims = "all" }: { construction?: number; dims?: DimRows }) =>
+      download(`/konstruktor/projects/${projectId}/drawing/`, { construction, dims }, "Chizma.pdf"),
   });
 }

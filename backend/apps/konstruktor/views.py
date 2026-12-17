@@ -104,11 +104,12 @@ def project_summary_view(request, pk):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS)])
 def project_drawing_view(request, pk):
-    """The drawing PDF of the Loyiha, or of one construction (?construction=<id>)."""
+    """The drawing PDF of the Loyiha, or of one construction (?construction=<id>); ?dims=all|overall|none."""
     cid = request.query_params.get("construction")
     if cid is not None and not cid.isdecimal():
         raise NotFound("Konstruksiya topilmadi")
-    name, pdf = services.drawing_pdf(_project(pk), construction_id=int(cid) if cid else None)
+    name, pdf = services.drawing_pdf(_project(pk), construction_id=int(cid) if cid else None,
+                                     dims=request.query_params.get("dims") or "all")
     resp = HttpResponse(pdf, content_type="application/pdf")
     resp["Content-Disposition"] = f'attachment; filename="{name}"'
     return resp

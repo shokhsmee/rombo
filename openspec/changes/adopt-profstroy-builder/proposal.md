@@ -1,4 +1,4 @@
-# Change: adopt-profstroy-builder  (status: in progress — step 1 of 5 built 2026-12-18)
+# Change: adopt-profstroy-builder  (status: in progress — steps 1–3 of 5 built 2026-12-18)
 
 Method notes: `docs/reference/profstroy-method.md` (ProfStroy 4), `docs/reference/romchi-formulas.md` (Romchi).
 Continues `add-window-constructor`. Decisions: `design.md`. Checklist: `tasks.md`.

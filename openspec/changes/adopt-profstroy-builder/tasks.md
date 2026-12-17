@@ -32,9 +32,11 @@ Checked besides the kept tests: the old and the new engine on 7 400 random schem
 equal, the PDF's openings are the engine's).
 
 ## 3. Drawing and PDF
-- [ ] 3.1 Mitred corners, handle with height, glass name in the cell, view label
-- [ ] 3.2 Dimension rows switch (all / overall / none), also for the PDF
-- [ ] 3.3 PDF follows 3.1 (warnings are printed since step 2)
+- [x] 3.1 Mitred corners, handle with height, glass name in the cell, view label
+- [x] 3.2 Dimension rows switch (all / overall / none), also for the PDF
+- [x] 3.3 PDF follows 3.1 (warnings are printed since step 2)
+- [ ] 3.4 From the workshop: do they read a drawing from inside (the label now says so), and does the second sash of a
+      shtulp pair get a handle? Today both sashes are drawn with one.
 
 ## 4. Templates and copies
 - [ ] 4.1 `ConstructionTemplate` model, services, API, seed the nine built-in ones

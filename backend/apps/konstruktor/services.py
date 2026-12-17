@@ -365,8 +365,11 @@ def project_summary(project) -> dict:
     return price_lines(project_entries(project))
 
 
-def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, bytes]:
-    """(file name, PDF) with the drawings and the workshop data of the Loyiha, or of one construction."""
+def drawing_pdf(project, *, construction_id: int | None = None, dims: str = "all") -> tuple[str, bytes]:
+    """(file name, PDF) with the drawings and the workshop data of the Loyiha, or of one construction.
+    `dims`: the size rows on the drawings (drawing.DIMS)."""
+    if dims not in drawing.DIMS:
+        raise ValidationFailed(f"O'lchamlar: {', '.join(drawing.DIMS)}", field="dims")
     rows = list(project.constructions.filter(deleted_at__isnull=True).select_related("system"))
     if construction_id is not None:
         rows = [c for c in rows if c.pk == construction_id]
@@ -397,7 +400,7 @@ def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, by
         items=[drawing.Item(code=c.code, name=c.name, count=c.count, system=c.system.name, design=c.design,
                             result=c.result, params=params_of(c.system)) for c in rows],
         summary=price_lines([(c.system, c.result, c.count, c.code) for c in rows]),
-        glass_names=glass_names, warnings=warnings)
+        glass_names=glass_names, warnings=warnings, dims=dims)
     name = f"Chizma-{project.code}" + (f"-{rows[0].code}" if construction_id is not None else "")
     return f"{name}.pdf", drawing.build_pdf(data)
 

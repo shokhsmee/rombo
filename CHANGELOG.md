@@ -27,6 +27,13 @@ Newest first. Each entry: date · change-id (if any) · what · why (one line).
   - Chizma PDF: a table of sashes. Opening lines are now dashed for inwards and solid for outwards.
   - Constructions saved earlier keep their numbers: a test compares the engine with its output before this change.
   - Why: balcony doors and two-leaf windows without a post could not be drawn, and handle heights went by phone.
+- `adopt-profstroy-builder`, step 3 (the drawing and the PDF):
+  - Mitred corners, the handle with its height, cut size and name of the glass or panel in each cell. Both the editor
+    and the PDF now say "Ichkaridan ko'rinish": left and right are as seen from the room.
+  - "O'lchamlar": Hammasi / Umumiy / Yo'q. The PDF takes it as `?dims=all|overall|none`; in a Loyiha it is the menu
+    next to "Chizma PDF".
+  - The mosquito net mark "M" moved to the upper right corner on the PDF, where the editor has it.
+  - Why: the sheet had no handles, glass had to be looked up by cell number, and nothing said which side it shows.
 - `docs/reference/profstroy-method.md`: how ProfStroy 4 lets a user draw and how it derives sizes, restated for
   the konstruktor. Why: the next builder change is modelled on it.
 

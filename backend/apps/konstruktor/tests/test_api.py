@@ -347,3 +347,53 @@ def test_drawing_pdf_with_sash_details(admin):
         ["3", "Burilma-qiyalama", "chap", f"o'rtada ({(2150 - 2 * 38 + 16) / 2:.0f})", "moskit to'r", "2"],
         ["4", "Burilma", "o'ng", f"o'rtada ({(2150 - 2 * 38 + 16) / 2:.0f})", "—", "2"]]
     assert [r[3] for r in cut_rows([item]) if r[1] == "Shtulp"] == ["2"]
+
+
+def test_drawing_pdf_size_rows(admin):
+    p = _project(admin)
+    _construction(admin, p["id"], design=BALCONY)
+    url = f"{K}/projects/{p['id']}/drawing/"
+    for dims in ("all", "overall", "none"):
+        assert admin.get(url, {"dims": dims}).status_code == 200
+    r = admin.get(url, {"dims": "some"})
+    assert r.status_code == 400 and r.json()["error"]["field"] == "dims"
+
+
+def test_drawing_plan_sizes_and_panes(admin):
+    """What the sheet prints around and in the drawing, for each choice of size rows."""
+    from apps.konstruktor.drawing import Item, Plan, handle_height
+    from apps.konstruktor.engine import Params, calculate
+
+    def plan(design, dims="all", names=None):
+        item = Item(code="KS", name="", count=1, system="", design=design, result=calculate(design, Params()).as_dict(), params=Params())
+        return Plan(item, dims, names)
+
+    full, overall, none = (plan(BALCONY, d) for d in ("all", "overall", "none"))
+    rows = [len(full.top) + len(full.bottom), len(full.left) + len(full.right)]
+    assert rows == [2, 1]
+    assert not any((overall.top, overall.bottom, overall.left, overall.right, none.top, none.bottom, none.left, none.right))
+    assert full.pad_bottom > overall.pad_bottom > none.pad_bottom and overall.pad_left > none.pad_left
+
+    glass = full.item.result["glass"][0]
+    assert full.panes[1] == (f"{glass['w']:g} × {glass['h']:g}", "Oyna")
+    assert full.panes[2][1] == "Panel" and set(full.panes) == {1, 2, 3, 4}
+    sliding = {"w": 3000, "h": 2000, "root": {"fill": "glass", "glass": 7, "sash": {"type": "sliding", "panels": 4, "slide": "center"}}}
+    assert list(plan(sliding, names={7: "Solar"}).panes) == [1] and plan(sliding, names={7: "Solar"}).panes[1][1] == "Solar"
+
+    assert handle_height({"type": "turn"}, 1359) == 679.5
+    assert handle_height({"type": "door", "handle": {"at": 1000}}, 2100) == 1000
+    assert handle_height({"type": "tilt"}, 700) is None and handle_height({"type": "sliding"}, 700) is None
+
+
+def test_handle_height_is_of_the_saved_sash(admin):
+    """The sheet and its table say the same, also after the system's widths were corrected."""
+    from apps.konstruktor.drawing import Item, Plan, sash_rows
+    from apps.konstruktor.engine import Params, calculate
+
+    design = {"w": 900, "h": 1400, "root": {"split": "h", "sizes": [700, 700], "cells": [{"fill": "glass"}, {"fill": "glass"}],
+                                            "sash": {"type": "turn", "hinge": "left"}}}
+    result = calculate(design, Params(frame_width=60, sash_overlap=8)).as_dict()
+    item = Item(code="KS", name="", count=1, system="", design=design, result=result, params=Params(frame_width=70, sash_overlap=8))
+    plan = Plan(item)
+    assert plan.sash_height(plan.layout.framed[0]["first"]) == 1296
+    assert sash_rows([item])[0][5] == "o'rtada (648)"

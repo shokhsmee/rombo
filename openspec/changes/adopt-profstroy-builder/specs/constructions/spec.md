@@ -99,6 +99,35 @@ editor SHALL mark the cell and list the warnings under the drawing, and the draw
 - WHEN a tilt-turn sash 1500 × 2400 is drawn on a system whose maximum sash is 1000 × 2200
 - THEN the preview succeeds and `warnings` names that cell and both exceeded sizes
 
+### Requirement: Reading the drawing
+The drawing in the editor and on the PDF SHALL be the view from inside and say so ("Ichkaridan ko'rinish"). It SHALL show
+the mitred corners of frame and sashes, the handle of every hung sash with its height in mm from the sash bottom, and in
+each cell the cut size and the name of its filling where they fit.
+
+#### Scenario: Handle in the middle
+- WHEN a turn sash 1359 mm high has its handle in the middle
+- THEN the drawing shows the handle opposite the hinges with "679.5"
+
+#### Scenario: No room for the text
+- WHEN a cell is too small for its glass size, or the size would cover a handle height
+- THEN the drawing leaves the size out and the data pages still have it
+
+#### Scenario: System corrected after saving
+- WHEN the widths of a profile system change after a construction was saved
+- THEN the handle height on its sheet is still the one in the table of sashes on the same PDF
+
+### Requirement: Size rows
+The user SHALL choose which size rows the drawing shows: every part, the outer size only, or none. The choice is not
+stored. `GET /konstruktor/projects/{id}/drawing/` SHALL take it as `dims` = `all` (default), `overall` or `none`.
+
+#### Scenario: A sheet for the client
+- WHEN "Faqat umumiy o'lcham" is chosen next to "Chizma PDF" in a Loyiha
+- THEN the sheet shows only the outer width and height, and the data pages are unchanged
+
+#### Scenario: Unknown value
+- WHEN `dims` is anything else
+- THEN 400 on `dims`
+
 ### Requirement: Construction templates
 The system SHALL keep named construction templates (design + how it equalises), each either a user's own or
 company-wide. A new construction SHALL start from a blank frame, a ready template, the user's or a company

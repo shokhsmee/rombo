@@ -78,6 +78,26 @@ right-click, so it also works on a tablet (constructor task 3.4).
 company templates so the workshop can rename or hide them. Page key: `constructions` (create = may save own;
 company-wide needs `profile_systems.update`, the people who own the rules).
 
+## D8. The drawing is the view from inside
+Handles are drawn, and they are on the room side; ProfStroy labels its drawings the same way. So "chap" and "o'ng" are
+as seen from the room, and the editor and every sheet say "Ichkaridan ko'rinish". Before step 3 nothing said it.
+Rejected: a setting for the side. The same drawing read from two sides is how a sash gets made mirrored.
+
+The height is printed for a handle in the middle too, as the number it works out to: the workshop drills to a number.
+
+## D9. Size rows are a way to look, not part of the drawing
+The switch is not stored. The editor opens with all sizes, and its PDF has the rows that are on the screen. In the
+Loyiha "Chizma PDF" always gives all of them; fewer is a choice in the menu next to it, made each time. Rejected:
+remembering the choice, because a sheet without sizes could then reach the workshop unnoticed. The data pages always
+have every number.
+
+Text in a cell gives way to what matters more: it is left out when it does not fit or would cover a handle height or a
+cell number. A handle height moves along the sash to the nearest free place instead; only where the sash is too small on
+paper for any number is it left to the data pages.
+
+Heights and glass sizes on the sheet come from the saved calculation, like its tables. The system's widths may be
+corrected later; two different numbers for one handle in one PDF would be worse than an old drawing.
+
 ## Risks
 | Risk | Mitigation |
 |---|---|

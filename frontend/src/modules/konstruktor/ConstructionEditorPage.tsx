@@ -1,9 +1,9 @@
 // Konstruksiya muharriri: pick a template, set the outer size, click a cell to split it or to choose its
 // filling and opening. The right column shows what the engine makes of it (pieces, glass, price) live.
 import {
-  AlertTriangle, Columns2, Copy, FileDown, LayoutTemplate, Lock, Minus, Plus, Redo2, Rows2, Ruler, Settings2, Undo2, Ungroup,
+  AlertTriangle, Columns2, Copy, Eye, FileDown, LayoutTemplate, Lock, Minus, Plus, Redo2, Rows2, Ruler, Settings2, Undo2, Ungroup,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { useCan } from "@/auth/AuthProvider";
@@ -17,7 +17,8 @@ import { projectsApi } from "@/modules/projects/api";
 import { RefSelect } from "@/modules/references/RefSelect";
 
 import {
-  constructionsApi, systemsApi, useDownloadDrawing, useDuplicate, useEqualise, useInvalidateProject, usePreview, type EqualiseBy, type Preview,
+  constructionsApi, systemsApi, useDownloadDrawing, useDuplicate, useEqualise, useInvalidateProject, usePreview,
+  type DimRows, type EqualiseBy, type Preview,
 } from "./api";
 import {
   atShtulp, canShtulp, cellAt, defaultDesign, divideCell, evenSizes, FILL_LABEL, findCell, flipSash, hasSliding, isShtulp, isSplit, mainGlass, maxPart,
@@ -66,6 +67,7 @@ export function ConstructionEditorPage() {
   const [sashOpen, setSashOpen] = useState<Path | null>(null); // the cell whose sash the dialog is open for
   const [dimOpen, setDimEdit] = useState<{ dim: Dim; anchor: Anchor } | null>(null); // the number being typed over
   const closeDim = useCallback(() => setDimEdit(null), []);
+  const [dims, setDims] = useState<DimRows>("all");
   const frame = useRef<HTMLDivElement>(null);
 
   // load the record (or defaults for a new one) once
@@ -101,6 +103,7 @@ export function ConstructionEditorPage() {
 
   const system = systemsApi.useDetail(meta.system_id ?? undefined).data;
   const priceList = pricingApi.useDetail(system?.price_list_id).data;
+  const glassNames = useMemo(() => new Map(priceList?.items.map((i) => [i.id, i.name])), [priceList]);
   const glassItems = (priceList?.items ?? []).filter((i) => i.is_active && /^(м2|m2|м кв|м²)$/i.test(i.unit.trim()) && /стекл|oyna|steklo/i.test(i.name));
   const widths: Widths = system
     ? { frame: Number(system.frame_width), mullion: Number(system.mullion_width), sash: Number(system.sash_width), overlap: Number(system.sash_overlap),
@@ -128,6 +131,7 @@ export function ConstructionEditorPage() {
   // live engine preview (debounced)
   const preview = usePreview();
   const [result, setResult] = useState<Preview | null>(null);
+  const [resultOf, setResultOf] = useState<{ design: Design; system: number } | null>(null); // what it was calculated from
   const [error, setError] = useState<{ message: string; path: string | null } | null>(null);
   const seq = useRef(0);
   useEffect(() => {
@@ -135,7 +139,7 @@ export function ConstructionEditorPage() {
     const n = ++seq.current;
     const t = window.setTimeout(() => {
       preview.mutate({ system_id: meta.system_id!, design, count: meta.count || 1 }, {
-        onSuccess: (r) => { if (n === seq.current) { setResult(r); setError(null); } },
+        onSuccess: (r) => { if (n === seq.current) { setResult(r); setResultOf({ design, system: meta.system_id! }); setError(null); } },
         onError: (e) => {
           if (n !== seq.current) return;
           const err = apiError(e);
@@ -231,6 +235,8 @@ export function ConstructionEditorPage() {
   const selKey = sel ? pathKey(sel.path) : null;
   const owner = leaf ? sashOwner(design.root, sel!.path) : null; // the cell that holds its sash
   const warnings = error ? [] : result?.result.warnings ?? [];
+  // the sizes printed in the cells: none rather than those of the drawing before this edit
+  const sizes = resultOf?.design === design && resultOf.system === meta.system_id ? result?.result : undefined;
   const sashHeight = (path: Path) => result?.result.cells.find((x) => `${x.path}.`.startsWith(`${pathKey(path)}.`))?.sash_size?.[1];
   const currency = Object.keys(result?.totals ?? {})[0] ?? system?.price_list.currency ?? "USD";
   const total = result ? Number(result.totals[currency] ?? 0) : 0;
@@ -259,7 +265,8 @@ export function ConstructionEditorPage() {
           </>
         )}
         {c && !dirty && (
-          <Button variant="ghost" busy={pdf.isPending} onClick={() => pdf.mutate(c.id, { onError: notifyError })}>
+          <Button variant="ghost" busy={pdf.isPending} title="O'lcham qatorlari chizmadagi tanlov bo'yicha"
+            onClick={() => pdf.mutate({ construction: c.id, dims }, { onError: notifyError })}>
             <FileDown className="size-4" strokeWidth={1.75} /> Chizma PDF
           </Button>
         )}
@@ -309,9 +316,18 @@ export function ConstructionEditorPage() {
             <p className="ml-auto max-w-xs text-xs text-muted">Katakni bosing — bo'ling, oyna yoki tabaqa tanlang. O'lcham sonini bosing — yangisini yozing yoki teng bo'ling.</p>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="flex items-center gap-1.5 text-muted"><Eye className="size-4" strokeWidth={1.75} /> Ichkaridan ko'rinish</span>
+            <div className="flex items-center gap-2">
+              <span className="text-muted">O'lchamlar</span>
+              <Segmented size="sm" value={dims} onChange={(v) => { setDims(v); closeDim(); }}
+                options={[{ value: "all", label: "Hammasi" }, { value: "overall", label: "Umumiy" }, { value: "none", label: "Yo'q" }]} />
+            </div>
+          </div>
+
           <div ref={frame} className="relative grid place-items-center rounded-xl border border-line bg-ground/60 p-3" onClick={() => setSel(null)}>
             <WindowDrawing design={design} widths={widths} selected={selKey} errorPath={error?.path ?? null}
-              warnings={warnings} onFlip={editable ? flip : undefined} cells={result?.result.cells} className="h-[min(62vh,640px)] w-full"
+              warnings={warnings} onFlip={editable ? flip : undefined} result={sizes} glassNames={glassNames} dims={dims} className="h-[min(62vh,640px)] w-full"
               onSelect={(path, kind) => setSel({ path, kind })} editing={dimEdit?.dim}
               onDim={editable ? (dim, at) => setDimEdit({ dim, anchor: anchorOf(at, frame.current!.getBoundingClientRect()) }) : undefined} />
             {dimEdit && (
