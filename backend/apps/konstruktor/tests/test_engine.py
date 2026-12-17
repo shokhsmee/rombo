@@ -1,5 +1,9 @@
 """add-window-constructor: engine and cutting scenarios (no database)."""
 
+import json
+from dataclasses import replace
+from pathlib import Path
+
 import pytest
 
 from apps.konstruktor.engine import CutError, EngineError, Params, calculate, cut, equalise, rails
@@ -57,8 +61,6 @@ def test_nested_split_and_door():
     ({"w": 1200, "h": 1400, "root": {"split": "v", "sizes": [1250, -50], "cells": [{}, {}]}}, "kichik"),
     ({"w": 1200, "h": 1400, "root": {"split": "v", "sizes": [600, 500], "cells": [{}, {}]}}, "yig'indisi"),
     ({"w": 200, "h": 1400}, "Eni"),
-    ({"w": 1200, "h": 1400, "root": {"split": "v", "sizes": [600, 600], "sash": {"type": "turn"},
-                                      "cells": [{}, {}]}}, "tabaqa"),
 ])
 def test_invalid(design, message):
     with pytest.raises(EngineError) as e:
@@ -114,8 +116,6 @@ def test_newton_order_area():
 
 
 def test_slide_overlap_widens_panels():
-    from dataclasses import replace
-
     plain = calculate(newton(5640), P).cells[3]["sash_size"][0]
     # 5 joints, the middle one meets on one rail: 4 overlaps of 30 mm shared by 6 panels
     assert calculate(newton(5640), replace(P, slide_overlap=30)).cells[3]["sash_size"][0] == pytest.approx(plain + 20, abs=.11)
@@ -176,8 +176,6 @@ def test_equalise_next_to_a_sash():
     {"fill": "lambri", "sash": {"type": "sliding", "panels": 4, "slide": "center"}}])
 def test_equalise_agrees_with_calculate(split, dim, other):
     """Whatever stands in the parts, the sizes `calculate` gives are the same: the two never drift apart."""
-    from dataclasses import replace
-
     p = replace(P, slide_overlap=30, glass_deduction_sash=14, sash_overlap=7)
     res = calculate(equalise(row(5000, FIX, other, TT, h=3000, split=split, part=700), "root", "glass", p), p)
     sizes = {round(r[dim], 1) for r in (*res.glass, *res.fills)}
@@ -217,3 +215,138 @@ def test_equalise_too_narrow():
     with pytest.raises(EngineError) as e:  # 4 × 150 mm parts; equal glass would make the middle ones 140
         equalise(row(600, FIX, FIX, FIX, FIX, part=150), "root", "glass", P)
     assert "kichik" in e.value.message
+
+
+# ------------------------------------------------------------------ the sash (adopt-profstroy-builder step 2)
+
+
+def test_schema_1_results_did_not_change():
+    """Every template of the editor, as the engine calculated it before schema 2 (stored results must stay valid)."""
+    golden = json.loads((Path(__file__).parent / "golden_schema1.json").read_text(encoding="utf-8"))
+    for case in golden["cases"]:
+        res = calculate(case["design"], Params(**golden["params"])).as_dict()
+        assert res.pop("warnings") == [], case["name"]
+        assert (res["counts"].pop("shtulp"), res["counts"].pop("net")) == (0, 0)
+        assert res == case["result"], case["name"]
+
+
+def sash(type="tilt_turn", hinge="left", **more):
+    return {"type": type, "hinge": hinge, **more}
+
+
+def door_with_crossbar(**more):
+    """A balcony door: glass over a panel with an impost between them, inside one sash."""
+    return {"split": "h", "sizes": [1400, 750], "sash": sash("door", **more),
+            "cells": [{"fill": "glass"}, {"fill": "panel"}]}
+
+
+def test_impost_inside_a_sash():
+    res = calculate({"w": 750, "h": 2150, "root": door_with_crossbar()}, P)
+    assert res.counts["sash"] == res.counts["door"] == 1 and len(lengths(res, "door_sash")) == 4
+    assert len(res.glass) == 1 and [f["fill"] for f in res.fills] == ["panel"]
+    # sash 750 − 2 × 60 + 2 × 8 = 646 wide, 494 inside it: the crossbar, and the width of what it divides
+    assert lengths(res, "mullion") == [494 + 6] and res.counts["mullion_ends"] == 2
+    assert res.glass[0]["w"] == 484 and res.fills[0]["w"] == 494
+    # the light openings and the crossbar fill the sash from top to bottom: 2150 − 2 × 60 + 16 − 2 × 76
+    assert res.cells[0]["opening"][1] + 80 + res.cells[1]["opening"][1] == 1894
+    assert [c["sash_size"] for c in res.cells] == [[646, 2046]] * 2
+    assert {p.label for p in res.pieces if p.role == "door_sash"} == {
+        f"Eshik tabaqasi 1–2 — {s}" for s in ("yuqori", "past", "chap", "o'ng")}
+
+
+def test_a_sash_with_one_cell_and_a_divided_one_agree():
+    """The same sash, whole or divided: its own pieces do not depend on what stands inside."""
+    whole = calculate({"w": 750, "h": 2150, "root": {"fill": "glass", "sash": sash("door")}}, P)
+    divided = calculate({"w": 750, "h": 2150, "root": door_with_crossbar()}, P)
+    assert lengths(whole, "door_sash") == lengths(divided, "door_sash")
+    assert whole.lengths_m["rubber_sash"] == divided.lengths_m["rubber_sash"]
+    assert whole.glass[0]["w"] == divided.glass[0]["w"]
+
+
+@pytest.mark.parametrize("root, path, message", [
+    ({**door_with_crossbar(), "cells": [{"fill": "glass", "sash": sash()}, {}]}, "root.cells.0", "Tabaqa ichida tabaqa"),
+    ({**door_with_crossbar(), "sash": sash("sliding", panels=2, slide="left")}, "root", "Razdvijnoy tabaqa ichiga"),
+    ({"sash": sash(handle={"at": 3000})}, "root", "ruchka 3000 mm da"),
+    ({"sash": sash(handle={"at": -5})}, "root", "Ruchka balandligi"),
+    ({"sash": sash(handle="high")}, "root", "Ruchka balandligi"),
+    ({"sash": sash(handle={"at": "x"})}, "root", "Ruchka balandligi"),
+    ({"sash": sash(net="yes")}, "root", "belgisi"), ({"sash": "door"}, "root", "Tabaqa turi")])
+def test_bad_sash(root, path, message):
+    with pytest.raises(EngineError) as e:
+        calculate({"w": 900, "h": 2150, "root": root}, P)
+    assert e.value.path == path and message in e.value.message
+
+
+def test_handle_outwards_and_net():
+    res = calculate(row(1500, {"sash": sash(handle={"at": 1000}, out=True, net=True)}, {"sash": sash(net=True)}, FIX,
+                        part=500), P)
+    assert res.counts["net"] == 2 and res.counts["sash"] == 2
+    plain = calculate(row(1500, TT, TT, FIX, part=500), P)
+    assert [p.as_dict() for p in res.pieces] == [p.as_dict() for p in plain.pieces]
+
+
+def pair(left=None, right=None, **more):
+    """Two sashes that meet without a post between them."""
+    return {"w": 1300, "h": 1400, "root": {
+        "split": "v", "sizes": [650, 650], "dividers": ["shtulp"],
+        "cells": [left or {"sash": sash()}, right or {"sash": sash("turn", "right")}], **more}}
+
+
+def test_shtulp():
+    res = calculate(pair(), replace(P, shtulp_gap=12, shtulp_deduction=40))
+    assert not lengths(res, "mullion") and res.counts["mullion"] == res.counts["mullion_ends"] == 0
+    # sash height 1400 − 120 + 16 = 1296
+    assert lengths(res, "shtulp") == [1296 - 40] and res.counts["shtulp"] == 1
+    # the two sashes and the gap between them fill the frame opening and cover it by 8 mm on both sides
+    assert [c["sash_size"][0] for c in res.cells] == [592, 592] and 592 * 2 + 12 == 1300 - 120 + 16
+    assert not res.warnings
+    assert [w["code"] for w in calculate(pair(), P).warnings] == ["shtulp_gap"]  # the workshop has not given it yet
+
+
+def test_impost_next_to_a_shtulp():
+    d = pair()
+    d["w"], root = 2000, d["root"]
+    root["sizes"], root["cells"], root["dividers"] = [700, 650, 650], [FIX, *root["cells"]], ["impost", "shtulp"]
+    res = calculate(d, P)
+    assert len(lengths(res, "mullion")) == len(lengths(res, "shtulp")) == 1
+
+
+@pytest.mark.parametrize("design, path, message", [
+    (pair(left=FIX), "root.cells.0", "Shtulpning ikki tomonida tabaqa bo'lsin"),
+    (pair(right={"sash": sash("tilt", "bottom")}), "root.cells.1", "Shtulpning ikki tomonida"),
+    (pair(left={"sash": sash("turn", "right")}), "root.cells.0", "tashqi tomonda"),
+    (pair(right={"sash": sash()}), "root.cells.1", "o'ngdagi tabaqaniki o'ngda"),
+    (pair(dividers=["glue"]), "root", "Bo'lgich turi"), (pair(dividers=["shtulp", "impost"]), "root", "Bo'lgich turi"),
+    (pair(split="h", sizes=[700, 700]), "root", "yonma-yon")])
+def test_bad_shtulp(design, path, message):
+    with pytest.raises(EngineError) as e:
+        calculate(design, P)
+    assert e.value.path == path and message in e.value.message
+
+
+def test_sash_outside_the_limits_is_a_warning():
+    p = replace(P, sash_min_width=400, sash_max_width=1000, sash_min_height=500, sash_max_height=2200)
+    # the cell that gives a sash of 1500 × 2400
+    res = calculate({"w": 1604, "h": 2504, "root": TT}, p)
+    assert res.warnings == [{"path": "root", "code": "sash_size", "text":
+                             "Katak 1: tabaqa 1500 × 2400 mm — eni 1000 mm dan katta, bo'yi 2200 mm dan katta"}]
+    small = calculate(row(1200, FIX, TT, h=1400, part=780), p)  # opening 320, sash 336
+    assert [(w["path"], "kichik" in w["text"]) for w in small.warnings] == [("root.cells.1", True)]
+    assert not calculate({"w": 900, "h": 1400, "root": TT}, p).warnings
+    assert not calculate({"w": 1604, "h": 2504, "root": TT}, P).warnings  # no limits given
+
+
+def test_equalise_inside_a_sash_and_next_to_one():
+    p = replace(P, glass_deduction_sash=14, shtulp_gap=12)
+    both = {**door_with_crossbar(), "cells": [FIX, FIX]}
+    res = calculate(equalise({"w": 900, "h": 2150, "root": both}, "root", "glass", p), p)
+    assert res.glass[0]["h"] == res.glass[1]["h"]
+    # a fixed pane, a divided door and a plain sash side by side: one glass width
+    res = calculate(equalise(row(2700, FIX, both, TT, h=2150, part=700), "root", "glass", p), p)
+    assert len({g["w"] for g in res.glass}) == 1
+    # with a shtulp in the row, the divider stays and the glass is still equal
+    d = pair()
+    d["w"] = 2000
+    d["root"] |= {"sizes": [600, 600, 800], "cells": [FIX, *d["root"]["cells"]], "dividers": ["impost", "shtulp"]}
+    out = equalise(d, "root", "glass", p)
+    assert out["root"]["dividers"] == ["impost", "shtulp"] and len({g["w"] for g in calculate(out, p).glass}) == 1

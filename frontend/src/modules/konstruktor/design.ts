@@ -6,11 +6,18 @@ export type Fill = "glass" | "panel" | "lambri";
 export type SashType = "turn" | "tilt" | "tilt_turn" | "door" | "sliding";
 export type Slide = "center" | "left" | "right";
 export type Hinge = "left" | "right" | "top" | "bottom";
-/** `panels` and `slide` belong to a sliding sash: equal panels on rails, no impost between them. */
-export type Sash = { type: SashType; hinge?: Hinge; panels?: number; slide?: Slide };
+/** `panels` and `slide` belong to a sliding sash: equal panels on rails, no impost between them.
+ *  `handle.at` is mm from the sash bottom, `out` = opens outwards, `net` = with a mosquito net. */
+export type Sash = {
+  type: SashType; hinge?: Hinge; panels?: number; slide?: Slide;
+  handle?: { at: "middle" | number }; out?: boolean; net?: boolean;
+};
+/** What stands between two parts. A shtulp closes two sashes onto each other: no fixed post in the opening. */
+export type Divider = "impost" | "shtulp";
 
 export type Leaf = { fill?: Fill; glass?: number | null; sash?: Sash | null };
-export type SplitCell = { split: "v" | "h"; sizes: number[]; cells: Cell[] };
+/** With a `sash` the imposts stand inside that sash (a balcony door with a crossbar); sizes still span the whole cell. */
+export type SplitCell = { split: "v" | "h"; sizes: number[]; cells: Cell[]; dividers?: Divider[]; sash?: Sash | null };
 export type Cell = Leaf | SplitCell;
 export type Design = { w: number; h: number; root: Cell };
 
@@ -51,7 +58,83 @@ function replaceAt(root: Cell, path: Path, fn: (c: Cell) => Cell): Cell {
   return { ...s, cells: s.cells.map((c, j) => (j === i ? replaceAt(c, rest, fn) : c)) };
 }
 
-export const updateCell = (d: Design, path: Path, fn: (c: Cell) => Cell): Design => ({ ...d, root: replaceAt(d.root, path, fn) });
+export const updateCell = (d: Design, path: Path, fn: (c: Cell) => Cell): Design => ({ ...d, root: tidy(replaceAt(d.root, path, fn)) });
+
+/** Hinges on the left or right: the sashes that can meet at a shtulp. */
+export const isSideHung = (s?: Sash | null): s is Sash => !!s && (s.type === "turn" || s.type === "tilt_turn" || s.type === "door");
+export const isShtulp = (s: SplitCell, i: number) => s.dividers?.[i] === "shtulp";
+
+/** A shtulp that lost one of its sashes becomes an impost again, whatever edit took the sash away. */
+function tidy(c: Cell): Cell {
+  if (!isSplit(c)) return c;
+  const cells = c.cells.map(tidy);
+  const next = cells.some((x, i) => x !== c.cells[i]) ? { ...c, cells } : c;
+  if (!next.dividers) return next;
+  const dividers = next.dividers.map((k, i): Divider => (k === "shtulp" && isSideHung(cells[i].sash) && isSideHung(cells[i + 1].sash) ? k : "impost"));
+  if (dividers.includes("shtulp")) return dividers.some((k, i) => k !== next.dividers![i]) ? { ...next, dividers } : next;
+  const { dividers: _, ...rest } = next;
+  return rest;
+}
+
+// ------------------------------------------------------------------ the sash
+
+/** The cell whose sash the cell at `path` belongs to: itself, or the divided sash it stands in. */
+export function sashOwner(root: Cell, path: Path): Path | null {
+  for (let n = path.length; n >= 0; n -= 1) if (cellAt(root, path.slice(0, n)).sash) return path.slice(0, n);
+  return null;
+}
+
+/** Put a sash on a cell, or take it off (null): the imposts inside it then stand in the frame. */
+export function setSash(d: Design, path: Path, sash: Sash | null): Design {
+  return updateCell(d, path, (c) => {
+    if (sash) return { ...c, sash };
+    const { sash: _, ...rest } = c;
+    return rest as Cell;
+  });
+}
+
+/** The same sash with another opening: what both kinds have (side, handle, net, outwards) stays. */
+export function sashOfType(s: Sash | null | undefined, type: SashType): Sash {
+  if (s?.type === type) return s;
+  const net = s?.net ? { net: true } : {};
+  if (type === "sliding") return { type, panels: 2, slide: "left", ...net };
+  const out = s?.out ? { out: true } : {};
+  if (type === "tilt") return { type, hinge: "bottom", ...out, ...net };
+  return { type, hinge: s?.hinge === "right" ? "right" : "left", ...(isSideHung(s) && s.handle ? { handle: s.handle } : {}), ...out, ...net };
+}
+
+/** Whether the sash at `path` meets another one at a shtulp: its hinges then have to stay on the outer side. */
+export function atShtulp(root: Cell, path: Path): boolean {
+  const parent = path.length ? cellAt(root, path.slice(0, -1)) : null, i = path[path.length - 1];
+  return !!parent && isSplit(parent) && (isShtulp(parent, i - 1) || isShtulp(parent, i));
+}
+
+/** Hinges to the other side; a sliding unit opens the other way. Null when there is no other side. */
+export function flipSash(d: Design, path: Path): Design | null {
+  const s = cellAt(d.root, path).sash;
+  if (!s || atShtulp(d.root, path)) return null;
+  if (s.type === "sliding") return (s.slide ?? "center") === "center" ? null : setSash(d, path, { ...s, slide: s.slide === "left" ? "right" : "left" });
+  if (s.type === "tilt") return setSash(d, path, { ...s, hinge: s.hinge === "top" ? "bottom" : "top" });
+  return setSash(d, path, { ...s, hinge: s.hinge === "right" ? "left" : "right" });
+}
+
+/** Whether a shtulp can stand between parts i and i + 1: side by side in the frame, and neither sash is already
+ *  closed onto another one. A cell that has no sash yet gets one. */
+export function canShtulp(d: Design, path: Path, i: number): boolean {
+  const s = cellAt(d.root, path);
+  if (!isSplit(s) || s.split !== "v" || sashOwner(d.root, path) || isShtulp(s, i - 1) || isShtulp(s, i + 1)) return false;
+  return [s.cells[i], s.cells[i + 1]].every((c) => (isSplit(c) ? isSideHung(c.sash) : c.sash?.type !== "sliding"));
+}
+
+export function setDivider(d: Design, path: Path, i: number, kind: Divider): Design {
+  return updateCell(d, path, (c) => {
+    const s = c as SplitCell;
+    const dividers = s.cells.slice(1).map((_, k): Divider => (k === i ? kind : s.dividers?.[k] ?? "impost"));
+    if (kind === "impost") return { ...s, dividers };
+    const hung = (x: Cell, hinge: Hinge, type: SashType): Cell => ({ ...x, sash: { ...(isSideHung(x.sash) ? x.sash : sashOfType(x.sash, type)), hinge } });
+    return { ...s, dividers, cells: s.cells.map((x, k) => (k === i ? hung(x, "left", "tilt_turn") : k === i + 1 ? hung(x, "right", "turn") : x)) };
+  });
+}
 
 /** Span of the cell at `path` (its width and height in mm). */
 export function spanOf(d: Design, path: Path): { w: number; h: number } {
@@ -87,21 +170,32 @@ export function sizesEvery(span: number, step: number, from: "start" | "end"): n
   return from === "start" ? sizes : sizes.reverse();
 }
 
-/** Split a leaf into parts of the given sizes; its filling goes to every part, its sash to the first.
+/** Split a leaf into parts of the given sizes; its filling goes to every part. With `inSash` the imposts stand
+ *  inside the leaf's sash; otherwise in the frame, and the sash goes to the first part (the last one when it meets a
+ *  shtulp there).
  *  Dividing a part of a split the same way adds imposts to that split: all its parts stay one row, so they can be
  *  made equal together and share one dimension line. */
-export function divideCell(d: Design, path: Path, dir: "v" | "h", sizes: number[]): { design: Design; path: Path } {
+export function divideCell(d: Design, path: Path, dir: "v" | "h", sizes: number[], inSash = false): { design: Design; path: Path } {
   const leaf = cellAt(d.root, path) as Leaf;
   const base: Leaf = { fill: leaf.fill ?? "glass", glass: leaf.glass ?? null };
-  const cells: Leaf[] = sizes.map((_, i) => (i === 0 && leaf.sash ? { ...base, sash: leaf.sash } : { ...base }));
+  if (inSash && leaf.sash) {
+    return { path: [...path, 0], design: updateCell(d, path, () => ({ split: dir, sizes, cells: sizes.map(() => ({ ...base })), sash: leaf.sash })) };
+  }
   const parentPath = path.slice(0, -1), k = path[path.length - 1];
   const parent = path.length ? (cellAt(d.root, parentPath) as SplitCell) : null;
+  const at = parent?.split === dir && isShtulp(parent, k) ? sizes.length - 1 : 0;
+  const cells: Leaf[] = sizes.map((_, i) => (i === at && leaf.sash ? { ...base, sash: leaf.sash } : { ...base }));
   if (parent?.split === dir) {
     const put = <T,>(list: T[], items: T[]) => [...list.slice(0, k), ...items, ...list.slice(k + 1)];
-    return { path, design: updateCell(d, parentPath, () => ({ split: dir, sizes: put(parent.sizes, sizes), cells: put<Cell>(parent.cells, cells) })) };
+    const dividers = parent.dividers && [...parent.dividers.slice(0, k), ...sizes.slice(1).map((): Divider => "impost"), ...parent.dividers.slice(k)];
+    return { path: [...parentPath, k + at], design: updateCell(d, parentPath, () => ({
+      ...parent, sizes: put(parent.sizes, sizes), cells: put<Cell>(parent.cells, cells), ...(dividers ? { dividers } : {}) })) };
   }
   return { path: [...path, 0], design: updateCell(d, path, () => ({ split: dir, sizes, cells })) };
 }
+
+/** A split that became one cell again keeps the sash it stood in. */
+const inSameSash = (leaf: Leaf, s: SplitCell): Leaf => (s.sash ? { ...leaf, sash: s.sash } : leaf);
 
 /** Take away the impost between a cell and its neighbour (the one after it, or before for the last): together they
  *  become one cell with this cell's filling. */
@@ -110,11 +204,12 @@ export function mergeCell(d: Design, path: Path): { design: Design; path: Path }
   const parent = cellAt(d.root, parentPath) as SplitCell;
   const cell = parent.cells[i];
   const leaf: Leaf = isSplit(cell) ? { fill: "glass" } : { fill: cell.fill ?? "glass", glass: cell.glass ?? null };
-  if (parent.cells.length === 2) return { design: updateCell(d, parentPath, () => leaf), path: parentPath };
+  if (parent.cells.length === 2) return { design: updateCell(d, parentPath, () => inSameSash(leaf, parent)), path: parentPath };
   const a = Math.min(i, neighbourOf(parent, i));
   const sizes = [...parent.sizes.slice(0, a), mm(parent.sizes[a] + parent.sizes[a + 1]), ...parent.sizes.slice(a + 2)];
   const cells = [...parent.cells.slice(0, a), leaf, ...parent.cells.slice(a + 2)];
-  return { design: updateCell(d, parentPath, () => ({ ...parent, sizes, cells })), path: [...parentPath, a] };
+  const dividers = parent.dividers && parent.dividers.filter((_, k) => k !== a);
+  return { design: updateCell(d, parentPath, () => ({ ...parent, sizes, cells, ...(dividers ? { dividers } : {}) })), path: [...parentPath, a] };
 }
 
 /** Undo the split that contains the cell at `path`: the parent becomes one leaf again. */
@@ -122,7 +217,7 @@ export function mergeParent(d: Design, path: Path): { design: Design; path: Path
   const parent = path.slice(0, -1);
   const first = cellAt(d.root, [...parent, 0]);
   const leaf: Leaf = isSplit(first) ? { fill: "glass" } : { fill: first.fill ?? "glass", glass: first.glass ?? null };
-  return { design: updateCell(d, parent, () => leaf), path: parent };
+  return { design: updateCell(d, parent, (c) => inSameSash(leaf, c as SplitCell)), path: parent };
 }
 
 /** The part that gives way when part i changes: the one after it, or before for the last. */
@@ -182,34 +277,48 @@ export function mainGlass(d: Design): number | null {
 }
 
 /** Every leaf with its rectangle (mm from the top-left outer corner) — for drawing and hit-testing. */
-export type LeafBox = { path: Path; x: number; y: number; w: number; h: number; cell: Leaf; n: number };
-export type ImpostLine = { x1: number; y1: number; x2: number; y2: number; path: Path; index: number; dir: "v" | "h" };
+type Box = { path: Path; x: number; y: number; w: number; h: number };
+/** What a cell meets on one side; `inSash` = the cell stands inside a divided sash, whose profile is there too. */
+export type Edge = { by: "frame" | Divider; inSash: boolean };
+export type Edges = [left: Edge, top: Edge, right: Edge, bottom: Edge];
+export type LeafBox = Box & { cell: Leaf; n: number; edges: Edges; inSash: boolean };
+/** A sash that holds imposts of its own. */
+export type SashBox = Box & { sash: Sash; edges: Edges };
+export type ImpostLine = { x1: number; y1: number; x2: number; y2: number; path: Path; index: number; dir: "v" | "h"; kind: Divider; ends: [Edge, Edge] };
 
-export function layout(d: Design): { leaves: LeafBox[]; imposts: ImpostLine[]; splits: { path: Path; x: number; y: number; w: number; h: number; cell: SplitCell }[] } {
+export function layout(d: Design): { leaves: LeafBox[]; imposts: ImpostLine[]; sashes: SashBox[]; splits: (Box & { cell: SplitCell })[] } {
   const leaves: LeafBox[] = [];
   const imposts: ImpostLine[] = [];
-  const splits: { path: Path; x: number; y: number; w: number; h: number; cell: SplitCell }[] = [];
-  const walk = (c: Cell, path: Path, x: number, y: number, w: number, h: number) => {
+  const sashes: SashBox[] = [];
+  const splits: (Box & { cell: SplitCell })[] = [];
+  const walk = (c: Cell, path: Path, x: number, y: number, w: number, h: number, outer: Edges, inSash: boolean) => {
     if (!isSplit(c)) {
-      leaves.push({ path, x, y, w, h, cell: c, n: leaves.length + 1 });
+      leaves.push({ path, x, y, w, h, cell: c, n: leaves.length + 1, edges: outer, inSash });
       return;
     }
     splits.push({ path, x, y, w, h, cell: c });
+    if (c.sash) sashes.push({ path, x, y, w, h, sash: c.sash, edges: outer });
+    const inner = inSash || !!c.sash;
+    const [left, top, right, bottom] = c.sash ? outer.map((e): Edge => ({ ...e, inSash: true })) as Edges : outer;
+    const kind = (i: number): Divider => (isShtulp(c, i) ? "shtulp" : "impost");
+    const gap = (i: number): Edge => ({ by: kind(i), inSash: false });
     let pos = 0;
     c.cells.forEach((child, i) => {
       const s = c.sizes[i];
-      if (c.split === "v") walk(child, [...path, i], x + pos, y, s, h);
-      else walk(child, [...path, i], x, y + pos, w, s);
+      const before = i > 0 ? gap(i - 1) : null, after = i < c.cells.length - 1 ? gap(i) : null;
+      if (c.split === "v") walk(child, [...path, i], x + pos, y, s, h, [before ?? left, top, after ?? right, bottom], inner);
+      else walk(child, [...path, i], x, y + pos, w, s, [left, before ?? top, right, after ?? bottom], inner);
       pos += s;
       if (i < c.cells.length - 1) {
         imposts.push(c.split === "v"
-          ? { x1: x + pos, y1: y, x2: x + pos, y2: y + h, path, index: i, dir: "v" }
-          : { x1: x, y1: y + pos, x2: x + w, y2: y + pos, path, index: i, dir: "h" });
+          ? { x1: x + pos, y1: y, x2: x + pos, y2: y + h, path, index: i, dir: "v", kind: kind(i), ends: [top, bottom] }
+          : { x1: x, y1: y + pos, x2: x + w, y2: y + pos, path, index: i, dir: "h", kind: kind(i), ends: [left, right] });
       }
     });
   };
-  walk(d.root, [], 0, 0, d.w, d.h);
-  return { leaves, imposts, splits };
+  const frame: Edge = { by: "frame", inSash: false };
+  walk(d.root, [], 0, 0, d.w, d.h, [frame, frame, frame, frame], false);
+  return { leaves, imposts, sashes, splits };
 }
 
 /** A row of sizes along the width (v) or the height (h). Chains that would run into each other get their own row.

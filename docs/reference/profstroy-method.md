@@ -88,6 +88,9 @@ for both the sash reference (the visible edge, `W`) and the glass reference (the
 keeps them apart with `N` and `gap`. With one number, either the sash or the fixed glass is off by about `N`
 unless a deduction absorbs it, and our deductions cannot be negative. To settle with the workshop's numbers.
 
+**Shtulp.** The help gives its vector (on the axis) but no rule for the distance between the two sashes or for its cut
+length. Ours are two numbers per system, `shtulp_gap` and `shtulp_deduction` (our reading; check on a real order).
+
 ## 6. Rules attach materials to the drawing
 
 Nothing but frame, sash, impost and filling is drawn. Everything else arrives by rules, each a list of

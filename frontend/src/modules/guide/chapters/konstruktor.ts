@@ -84,6 +84,18 @@ export const CHAPTERS: GuideSection[] = [
         ],
       },
       {
+        h: "Tabaqa: ruchka, to'r, shtulp",
+        text: "Tabaqali katakni bosing va «Tabaqa sozlamalari…» ni oching.",
+        points: [
+          "Ruchka balandligi — o'rtada yoki tabaqa pastidan necha mm; «Tashqariga ochiladi» va «Moskit to'r» ham shu yerda.",
+          "Katakni ikki marta bossangiz, luplar boshqa tomonga o'tadi.",
+          "Balkon eshigi (tepasi oyna, pasti panel): eshikni bosing, «Bo'lish» da «Tabaqa ichida» ni tanlab, qatorlarga bo'ling. Pastki katakka «Panel» qo'ying.",
+          "Ustunsiz ikki tabaqa: kataklar orasidagi impostni bosing va «Orasida» dan «Shtulp» ni tanlang.",
+          "Chizmadagi punktir chiziq — ichkariga, uzluksiz chiziq — tashqariga ochiladi. «M» — moskit to'r.",
+          "Sariq uchburchak — tabaqa furnitura ko'taradigan o'lchamdan chiqqan. Saqlash mumkin, lekin sex bilan kelishing. Chegaralar Profil tizimida yoziladi.",
+        ],
+      },
+      {
         h: "Razdvijnoy (suriladigan) tabaqalar",
         text: "Katakni bosing va «Ochilishi» dan «Razdvijnoy» ni tanlang. Tabaqalar orasida impost bo'lmaydi.",
         points: [
@@ -98,7 +110,7 @@ export const CHAPTERS: GuideSection[] = [
         text: "«Chizma PDF» tugmasi Loyiha kartasida (barcha konstruksiyalar) va konstruktorda (bittasi, saqlangandan keyin) bor.",
         points: [
           "Birinchi varaq — o'lchamli chizmalar, mijoz, manzil, m², tizim, oyna va profil rangi.",
-          "Keyingi betlar — nechta xlist kerakligi, kesish ro'yxati, oyna o'lchamlari va boshqa materiallar. Narx yozilmaydi.",
+          "Keyingi betlar — nechta xlist kerakligi, kesish ro'yxati, oyna o'lchamlari, tabaqalar (ruchka, to'r) va boshqa materiallar. Narx yozilmaydi.",
           "Perfougol, rels, lift va etaj qatorlari bo'sh chiqadi — qo'lda to'ldiriladi.",
         ],
       },

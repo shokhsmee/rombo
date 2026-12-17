@@ -1,30 +1,40 @@
-// The construction as the workshop draws it: profile colour, glass openings, sashes with opening marks
-// (the triangle points at the hinge side), sizes along the edges. Coordinates are millimetres.
+// The construction as the workshop draws it: profile colour, glass openings, sashes with opening marks (the triangle
+// points at the hinge side; dashed = opens inwards, solid = outwards), sizes along the edges. Coordinates are mm.
 import type { ReactNode, SVGProps } from "react";
 
-import type { EngineCell } from "./api";
+import type { EngineCell, EngineWarning } from "./api";
 import {
-  dimChains, layout, mm, neighbourOf, pathKey, railsOf, type Chain, type Design, type Dim, type LeafBox, type Path, type Sash,
+  dimChains, layout, mm, neighbourOf, pathKey, railsOf,
+  type Chain, type Design, type Dim, type Edge, type ImpostLine, type LeafBox, type Path, type Sash, type SashBox,
 } from "./design";
 
-export type Widths = { frame: number; mullion: number; sash: number; overlap: number };
-export const DEFAULT_WIDTHS: Widths = { frame: 60, mullion: 80, sash: 76, overlap: 8 };
+/** `shtulp` = the gap between two sashes that meet at one. */
+export type Widths = { frame: number; mullion: number; sash: number; overlap: number; shtulp: number };
+export const DEFAULT_WIDTHS: Widths = { frame: 60, mullion: 80, sash: 76, overlap: 8, shtulp: 0 };
+
+/** What the profile on a side takes from a cell. Same rule as `divider_inset` and `sash_edges` in the engine. */
+const insetOf = (e: Edge, w: Widths) =>
+  (e.by === "frame" ? w.frame : e.by === "impost" ? w.mullion / 2 : w.shtulp / 2 + w.overlap) + (e.inSash ? w.sash - w.overlap : 0);
+/** The path itself or anything inside it. */
+const under = (key: string, path: string) => key === path || key.startsWith(`${path}.`);
 
 type Props = {
   design: Design;
   widths?: Widths;
   selected?: string | null; // pathKey of a leaf or split
   errorPath?: string | null;
+  warnings?: EngineWarning[]; // marked on the cell they are about
   cells?: EngineCell[]; // engine output: glass sizes to print in the cells
   onSelect?: (path: Path, kind: "leaf" | "split") => void;
+  onFlip?: (path: Path) => void; // double click on a cell: its sash opens the other way
   onDim?: (dim: Dim, at: DOMRect) => void; // a number on a dimension line was clicked
   editing?: Dim | null; // the number being typed over: it and the part that gives way are marked
   compact?: boolean; // thumbnail: no dimensions, no labels
   className?: string;
 };
 
-export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, errorPath, cells, onSelect, onDim, editing, compact, className = "" }: Props) {
-  const { leaves, imposts } = layout(design);
+export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, errorPath, warnings = [], cells, onSelect, onFlip, onDim, editing, compact, className = "" }: Props) {
+  const { leaves, imposts, sashes } = layout(design);
   const { w, h } = design;
   const big = Math.max(w, h);
   const font = Math.max(big / 30, 34);
@@ -41,6 +51,10 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
   const vb = `${-pad} ${-padTop} ${w + pad + padRight} ${h + padTop + padBottom}`;
   const dimProps = (dim: Dim, state?: DimState) => ({ font, state, onClick: onDim ? (at: DOMRect) => onDim(dim, at) : undefined });
   const engineCell = (n: number) => cells?.find((c) => c.n === n);
+  // a message about a divided sash is about all its cells; the warning sign stands on the first of them
+  const failed = (key: string) => !!errorPath && (key === errorPath || (sashes.some((s) => pathKey(s.path) === errorPath) && under(key, errorPath)));
+  const warningOf = (n: number) => warnings.find((v) => leaves.find((l) => under(pathKey(l.path), v.path))?.n === n);
+  const line = big * 0.0025;
 
   return (
     <svg viewBox={vb} className={`select-none ${className}`} role={onSelect || onDim ? "group" : "img"} aria-label={`Konstruksiya ${w} × ${h} mm`}>
@@ -50,6 +64,9 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
         </pattern>
         <pattern id="offcut" width={40} height={40} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1={0} y1={0} x2={0} y2={40} className="stroke-line-strong" strokeWidth={8} />
+        </pattern>
+        <pattern id="net" width={26} height={26} patternUnits="userSpaceOnUse">
+          <path d="M0 0H26M0 0V26" className="fill-none stroke-ink/25" strokeWidth={3} />
         </pattern>
       </defs>
 
@@ -62,28 +79,31 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
       <rect x={widths.frame} y={widths.frame} width={w - 2 * widths.frame} height={h - 2 * widths.frame}
         className="fill-none stroke-line-strong" strokeWidth={big * 0.002} />
 
+      {sashes.map((s) => {
+        const o = sashRect(s, widths);
+        return <rect key={pathKey(s.path)} x={o.x} y={o.y} width={o.w} height={o.h} className="fill-surface stroke-ink" strokeWidth={line} />;
+      })}
+
       {leaves.map((leaf) => (
         <LeafShape key={pathKey(leaf.path)} leaf={leaf} design={design} widths={widths} font={font} compact={compact}
-          selected={selected === pathKey(leaf.path)} error={errorPath === pathKey(leaf.path)}
-          engine={engineCell(leaf.n)} onSelect={onSelect} />
+          selected={selected === pathKey(leaf.path)} error={failed(pathKey(leaf.path))} warning={warningOf(leaf.n)}
+          engine={engineCell(leaf.n)} onSelect={onSelect} onFlip={onFlip} />
       ))}
 
-      {imposts.map((m, i) => {
-        const key = pathKey(m.path);
-        const sel = selected === key;
-        const thick = Math.max(widths.mullion, big * 0.02);
+      {/* a divided sash opens as one: its marks, handle and net lie over its cells */}
+      {sashes.map((s) => {
+        const o = sashRect(s, widths), b = widths.sash;
         return (
-          <rect key={i}
-            x={m.dir === "v" ? m.x1 - thick / 2 : m.x1 + (m.x1 === 0 ? widths.frame : widths.mullion / 2)}
-            y={m.dir === "h" ? m.y1 - thick / 2 : m.y1 + (m.y1 === 0 ? widths.frame : widths.mullion / 2)}
-            width={m.dir === "v" ? thick : Math.max(m.x2 - m.x1 - (m.x1 === 0 ? widths.frame : widths.mullion / 2) - (m.x2 === w ? widths.frame : widths.mullion / 2), 1)}
-            height={m.dir === "h" ? thick : Math.max(m.y2 - m.y1 - (m.y1 === 0 ? widths.frame : widths.mullion / 2) - (m.y2 === h ? widths.frame : widths.mullion / 2), 1)}
-            className={`${onSelect ? "cursor-pointer" : ""} ${sel ? "fill-accent" : "fill-transparent hover:fill-accent/40"}`}
-            onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(m.path, "split"); } : undefined}>
-            <title>Impost — bosib qismlar o'lchamini o'zgartiring</title>
-          </rect>
+          <g key={pathKey(s.path)} className="pointer-events-none">
+            <SashMarks sash={s.sash} outer={o} sb={b} stroke={line} font={font} compact={compact}
+              inner={{ x: o.x + b, y: o.y + b, w: Math.max(o.w - 2 * b, 1), h: Math.max(o.h - 2 * b, 1) }} />
+          </g>
         );
       })}
+
+      {imposts.map((m, i) => (
+        <DividerShape key={i} line={m} widths={widths} least={big * 0.02} stroke={line} selected={selected === pathKey(m.path)} onSelect={onSelect} />
+      ))}
 
       {editing?.kind === "part" && <EditedParts design={design} dim={editing} />}
 
@@ -102,6 +122,33 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
         </g>
       )}
     </svg>
+  );
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** Outer size of a sash that holds imposts. */
+function sashRect(s: SashBox, widths: Widths): Rect {
+  const [l, t, r, b] = s.edges.map((e) => insetOf(e, widths) - widths.overlap);
+  return { x: s.x + l, y: s.y + t, w: Math.max(s.w - l - r, 1), h: Math.max(s.h - t - b, 1) };
+}
+
+/** An impost is the bare profile between two cells and only shows when pointed at; a shtulp is a strip over both sashes. */
+function DividerShape({ line: m, widths, least, stroke, selected, onSelect }: {
+  line: ImpostLine; widths: Widths; least: number; stroke: number; selected: boolean; onSelect?: Props["onSelect"];
+}) {
+  const shtulp = m.kind === "shtulp";
+  const thick = shtulp ? Math.max(widths.shtulp, widths.sash * 0.45) : Math.max(widths.mullion, least);
+  const [a, b] = m.ends.map((e) => insetOf(e, widths) - (shtulp ? widths.overlap : 0));
+  const box = m.dir === "v" ? { x: m.x1 - thick / 2, y: m.y1 + a, width: thick, height: Math.max(m.y2 - m.y1 - a - b, 1) }
+    : { x: m.x1 + a, y: m.y1 - thick / 2, width: Math.max(m.x2 - m.x1 - a - b, 1), height: thick };
+  const idle = shtulp ? "fill-surface hover:fill-accent/40" : "fill-transparent hover:fill-accent/40";
+  return (
+    <rect {...box} strokeWidth={shtulp ? stroke : undefined}
+      className={`${onSelect ? "cursor-pointer" : ""} ${shtulp ? "stroke-ink" : ""} ${selected ? "fill-accent" : idle}`}
+      onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(m.path, "split"); } : undefined}>
+      <title>{`${shtulp ? "Shtulp" : "Impost"} — bosib qismlar o'lchamini o'zgartiring`}</title>
+    </rect>
   );
 }
 
@@ -194,14 +241,12 @@ function DimV({ y1, y2, x, ...rest }: DimProps & { y1: number; y2: number; x: nu
   );
 }
 
-function LeafShape({ leaf, design, widths, font, compact, selected, error, engine, onSelect }: {
+function LeafShape({ leaf, design, widths, font, compact, selected, error, warning, engine, onSelect, onFlip }: {
   leaf: LeafBox; design: Design; widths: Widths; font: number; compact?: boolean; selected: boolean; error: boolean;
-  engine?: EngineCell; onSelect?: Props["onSelect"];
+  warning?: EngineWarning; engine?: EngineCell; onSelect?: Props["onSelect"]; onFlip?: Props["onFlip"];
 }) {
-  const inset = (outer: boolean) => (outer ? widths.frame : widths.mullion / 2);
-  const l = inset(leaf.x === 0), t = inset(leaf.y === 0);
-  const r = inset(Math.abs(leaf.x + leaf.w - design.w) < 0.5), b = inset(Math.abs(leaf.y + leaf.h - design.h) < 0.5);
-  // light opening of the frame / imposts around the cell
+  const [l, t, r, b] = leaf.edges.map((e) => insetOf(e, widths));
+  // light opening of the profiles around the cell
   const ox = leaf.x + l, oy = leaf.y + t, ow = Math.max(leaf.w - l - r, 1), oh = Math.max(leaf.h - t - b, 1);
   const slides = leaf.cell.sash?.type === "sliding" ? leaf.cell.sash : null;
   const sash = slides ? null : leaf.cell.sash;
@@ -214,7 +259,8 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, engin
   const fillClass = fill === "glass" ? "fill-info-soft" : fill === "panel" ? "fill-sunk" : "fill-[url(#lambri)]";
 
   return (
-    <g className={onSelect ? "cursor-pointer" : ""} onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(leaf.path, "leaf"); } : undefined}>
+    <g className={onSelect ? "cursor-pointer" : ""} onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(leaf.path, "leaf"); } : undefined}
+      onDoubleClick={onFlip ? (e) => { e.stopPropagation(); onFlip(leaf.path); } : undefined}>
       <rect x={ox} y={oy} width={ow} height={oh} className="fill-ground" />
       {sash && <rect x={sx} y={sy} width={sw} height={sh} className="fill-surface stroke-ink" strokeWidth={stroke} />}
       {slides ? <SlidingPanels n={slides.panels ?? 2} x={ox} y={oy} w={ow} h={oh} sb={widths.sash} stroke={stroke} fillClass={fillClass} />
@@ -223,8 +269,11 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, engin
       {!slides && fill === "glass" && !compact && (
         <line x1={gx + gw * 0.62} y1={gy + gh * 0.12} x2={gx + gw * 0.82} y2={gy + gh * 0.32} className="stroke-surface" strokeWidth={stroke * 2} strokeLinecap="round" />
       )}
-      {sash && <OpeningMarks sash={sash} x={gx} y={gy} w={gw} h={gh} stroke={stroke} />}
-      {sash && <Handle sash={sash} x={sx} y={sy} w={sw} h={sh} sb={sb} />}
+      {sash && (
+        <SashMarks sash={sash} outer={{ x: sx, y: sy, w: sw, h: sh }} inner={{ x: gx, y: gy, w: gw, h: gh }}
+          sb={sb} stroke={stroke} font={font} compact={compact} />
+      )}
+      {slides?.net && <Net x={ox} y={oy} w={ow} h={oh} font={font} compact={compact} />}
       {(selected || error) && (
         <rect x={leaf.x + l / 2} y={leaf.y + t / 2} width={leaf.w - (l + r) / 2} height={leaf.h - (t + b) / 2}
           className={`fill-none ${error ? "stroke-bad" : "stroke-accent"}`} strokeWidth={stroke * 3} strokeDasharray={error ? `${stroke * 6} ${stroke * 4}` : undefined} />
@@ -238,8 +287,38 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, engin
               {Math.round(engine.glass[0])} × {Math.round(engine.glass[1])}
             </text>
           )}
+          {warning && (
+            <g>
+              <title>{warning.text}</title>
+              <path d={`M${gx + font * 2.5} ${gy + font * 0.25} l${font * 0.75} ${font * 1.3} h${-font * 1.5} z`}
+                className="fill-warn stroke-warn" strokeWidth={font * 0.12} strokeLinejoin="round" />
+              <text x={gx + font * 2.5} y={gy + font * 1.13} textAnchor="middle" dominantBaseline="central" className="fill-surface font-bold">!</text>
+            </g>
+          )}
         </g>
       )}
+    </g>
+  );
+}
+
+/** How a sash opens, where its handle is and whether it has a net: over its filling, whole or divided. */
+function SashMarks({ sash, outer, inner, sb, stroke, font, compact }: {
+  sash: Sash; outer: Rect; inner: Rect; sb: number; stroke: number; font: number; compact?: boolean;
+}) {
+  return (
+    <>
+      {sash.net && <Net {...inner} font={font} compact={compact} />}
+      <OpeningMarks sash={sash} {...inner} stroke={stroke} />
+      <Handle sash={sash} {...outer} sb={sb} />
+    </>
+  );
+}
+
+function Net({ x, y, w, h, font, compact }: Rect & { font: number; compact?: boolean }) {
+  return (
+    <g className="pointer-events-none">
+      <rect x={x} y={y} width={w} height={h} className="fill-[url(#net)]" />
+      {!compact && <text x={x + w - font * 0.4} y={y + font} textAnchor="end" style={{ fontSize: font * 0.85 }} className="fill-ink font-semibold">M</text>}
     </g>
   );
 }
@@ -260,7 +339,7 @@ function OpeningMarks({ sash, x, y, w, h, stroke }: { sash: Sash; x: number; y: 
     lines.push([x, farY, x + w / 2, apexY], [x + w, farY, x + w / 2, apexY]);
   }
   return (
-    <g className="stroke-ink/60" strokeWidth={stroke} strokeDasharray={sash.type === "tilt_turn" ? undefined : `${stroke * 5} ${stroke * 3}`}>
+    <g className="stroke-ink/60" strokeWidth={stroke} strokeDasharray={sash.out ? undefined : `${stroke * 5} ${stroke * 3}`}>
       {lines.map(([a, b, c, d], i) => <line key={i} x1={a} y1={b} x2={c} y2={d} />)}
     </g>
   );
@@ -273,7 +352,9 @@ function Handle({ sash, x, y, w, h, sb }: { sash: Sash; x: number; y: number; w:
   }
   const left = sash.hinge === "right"; // the handle sits opposite the hinges
   const hx = left ? x + sb * 0.25 : x + w - sb * 0.75;
-  return <rect x={hx} y={y + h / 2 - sb * 1.2} width={sb * 0.5} height={sb * 2.4} rx={sb * 0.2} className="fill-ink/70" />;
+  const at = sash.handle?.at ?? "middle"; // mm from the sash bottom
+  const cy = at === "middle" ? y + h / 2 : y + h - at;
+  return <rect x={hx} y={Math.max(y, Math.min(cy - sb * 1.2, y + h - sb * 2.4))} width={sb * 0.5} height={sb * 2.4} rx={sb * 0.2} className="fill-ink/70" />;
 }
 
 /** Equal panels side by side with a double arrow: they slide, nothing stands between them. */

@@ -8,7 +8,8 @@ import { fmtMoney } from "@/lib/format";
 import type { EnginePiece, Preview, Priced } from "./api";
 
 const ROLE_LABEL: Record<string, string> = {
-  frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", sliding_sash: "Razdvijnoy tabaqa", mullion: "Impost (T)", bead: "Shtapik",
+  frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", sliding_sash: "Razdvijnoy tabaqa", mullion: "Impost (T)",
+  shtulp: "Shtulp", bead: "Shtapik",
 };
 
 export function ResultPanel({ preview, busy, currency }: { preview: Preview | null; busy: boolean; currency: string }) {

@@ -32,6 +32,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from apps.konstruktor.engine import Params, is_shtulp, part_edges, sash_edges
+
 FONT, BOLD = "RomboSheet", "RomboSheet-Bold"
 _FONTS = Path(__file__).parent / "fonts"
 
@@ -55,7 +57,10 @@ GAP = 7 * mm
 MAX_PER_PAGE, MIN_SCALE, MAX_SCALE = 6, 1 / 80, 1 / 10
 
 ROLE_LABEL = {"frame": "Rom (L)", "sash": "Tabaqa (Z)", "door_sash": "Eshik tabaqasi",
-              "sliding_sash": "Razdvijnoy tabaqa", "mullion": "Impost (T)", "bead": "Shtapik"}
+              "sliding_sash": "Razdvijnoy tabaqa", "mullion": "Impost (T)", "shtulp": "Shtulp", "bead": "Shtapik"}
+SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik",
+              "sliding": "Razdvijnoy"}
+HINGE_LABEL = {"left": "chap", "right": "o'ng", "top": "tepa", "bottom": "past"}
 FILL_LABEL = {"panel": "Panel", "lambri": "Lambri"}
 
 
@@ -69,10 +74,7 @@ class Item:
     system: str
     design: dict
     result: dict
-    frame: float
-    mullion: float
-    sash: float
-    overlap: float
+    params: Params
 
 
 @dataclass
@@ -115,10 +117,21 @@ class Chain:
         return self.start + sum(self.sizes)
 
 
-def layout(design: dict) -> tuple[list[dict], list[Chain], list[Chain]]:
-    """Leaves with their rectangles, and the size chains along the width and the height."""
+@dataclass
+class Layout:
+    leaves: list[dict]  # rectangle, what the profiles take on each side, filling, own sash
+    framed: list[dict]  # sashes that hold imposts: outer box and the opening inside
+    shtulps: list[tuple[float, float, float, float]]
+    across: list[Chain]
+    down: list[Chain]
+
+
+def layout(design: dict, p: Params) -> Layout:
+    """What to draw, and the size chains along the width and the height."""
     width, height = float(design["w"]), float(design["h"])
     leaves: list[dict] = []
+    framed: list[dict] = []
+    shtulps: list[tuple] = []
     across: list[Chain] = []
     down: list[Chain] = []
 
@@ -128,30 +141,39 @@ def layout(design: dict) -> tuple[list[dict], list[Chain], list[Chain]]:
         if not same:
             chains.append(Chain(start, sizes, near))
 
-    def walk(cell, x, y, w, h):
+    def walk(cell, x, y, w, h, edges, in_sash=False):
+        sash = cell.get("sash") or None
         if cell.get("split"):
+            if sash:
+                left, top, right, bottom = (e - p.sash_overlap for e in edges)
+                edges, in_sash = sash_edges(edges, p), True
+                framed.append({"sash": sash, "outer": (x + left, y + top, w - left - right, h - top - bottom),
+                               "inner": (x + edges[0], y + edges[1], w - edges[0] - edges[2], h - edges[1] - edges[3])})
             sizes = [float(s) for s in cell["sizes"]]
             pos = 0.0
             if cell["split"] == "v":
                 add(across, x, sizes, near=y < 0.5 and y + h < height - 0.5)
-                for s, child in zip(sizes, cell["cells"], strict=True):
-                    walk(child, x + pos, y, s, h)
+                for i, (s, child) in enumerate(zip(sizes, cell["cells"], strict=True)):
+                    walk(child, x + pos, y, s, h, part_edges(cell, i, edges, p), in_sash)
                     pos += s
+                    if is_shtulp(cell, i):
+                        wide = max(p.shtulp_gap, p.sash_width * 0.45)
+                        top, bottom = edges[1] - p.sash_overlap, edges[3] - p.sash_overlap
+                        shtulps.append((x + pos - wide / 2, y + top, wide, h - top - bottom))
             else:
                 add(down, y, sizes, near=x < 0.5)
-                for s, child in zip(sizes, cell["cells"], strict=True):
-                    walk(child, x, y + pos, w, s)
+                for i, (s, child) in enumerate(zip(sizes, cell["cells"], strict=True)):
+                    walk(child, x, y + pos, w, s, part_edges(cell, i, edges, p), in_sash)
                     pos += s
             return
-        sash = cell.get("sash") or None
         if sash and sash["type"] == "sliding":
             n = sash["panels"]
             add(across, x, [w / n] * n, near=y < 0.5 and y + h < height - 0.5)
         leaves.append({"x": x, "y": y, "w": w, "h": h, "fill": cell.get("fill") or "glass", "sash": sash,
-                       "edges": (x < 0.5, y < 0.5, x + w > width - 0.5, y + h > height - 0.5)})
+                       "edges": edges, "in_sash": in_sash})
 
-    walk(design.get("root") or {"fill": "glass"}, 0.0, 0.0, width, height)
-    return leaves, across, down
+    walk(design.get("root") or {"fill": "glass"}, 0.0, 0.0, width, height, (p.frame_width,) * 4)
+    return Layout(leaves, framed, shtulps, across, down)
 
 
 def stack(chains: list[Chain]) -> list[list[Chain]]:
@@ -173,11 +195,12 @@ class Plan:
     def __init__(self, item: Item):
         self.item = item
         self.w, self.h = float(item.design["w"]), float(item.design["h"])
-        self.leaves, across, down = layout(item.design)
-        self.top = stack([c for c in across if c.near])
-        self.bottom = stack([c for c in across if not c.near])
-        self.left = stack([c for c in down if c.near])
-        self.right = stack([c for c in down if not c.near])
+        self.layout = layout(item.design, item.params)
+        self.leaves = self.layout.leaves
+        self.top = stack([c for c in self.layout.across if c.near])
+        self.bottom = stack([c for c in self.layout.across if not c.near])
+        self.left = stack([c for c in self.layout.down if c.near])
+        self.right = stack([c for c in self.layout.down if not c.near])
         self.rails = [c["rails"] if c.get("rails") else None for c in item.result.get("cells", [])]
         bands = [max(r) for r in self.rails if r]
         self.plan_height = sum(b * RAIL_STEP + 2 * mm for b in bands) + (1.5 * mm if bands else 0)
@@ -296,11 +319,11 @@ def _filling(c, fill, x, y, w, h) -> None:
 
 
 def _opening_marks(c, sash, x, y, w, h) -> None:
-    """Lines meet at the hinge side, as in the editor."""
+    """Lines meet at the hinge side, as in the editor; solid when it opens outwards, dashed inwards."""
     kind, hinge = sash["type"], sash.get("hinge", "left")
     c.setStrokeColor(ARROW)
     c.setLineWidth(0.45)
-    if kind != "tilt_turn":
+    if not sash.get("out"):
         c.setDash(3, 2)
     if kind in ("turn", "tilt_turn", "door"):
         apex, far = (x + w, x) if hinge == "right" else (x, x + w)
@@ -312,6 +335,15 @@ def _opening_marks(c, sash, x, y, w, h) -> None:
         c.line(x, far, x + w / 2, apex)
         c.line(x + w, far, x + w / 2, apex)
     c.setDash()
+    _net_mark(c, sash, x, y, w)
+
+
+def _net_mark(c, sash, x, y, w) -> None:
+    """"M" in the lower right corner: this sash gets a mosquito net."""
+    if sash.get("net"):
+        c.setFillColor(INK)
+        c.setFont(BOLD, 7)
+        c.drawRightString(x + w - 1 * mm, y + 1 * mm, "M")
 
 
 def _tag(c, text, x, y, w, h) -> None:
@@ -331,8 +363,7 @@ def _tag(c, text, x, y, w, h) -> None:
 
 def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> None:
     """(ox, oy) is the upper left corner of the frame on paper."""
-    it = plan.item
-    inset = [(it.frame if outer else it.mullion / 2) for outer in leaf["edges"]]
+    p, inset = plan.item.params, leaf["edges"]
     x, y = leaf["x"] + inset[0], leaf["y"] + inset[1]
     w = max(leaf["w"] - inset[0] - inset[2], 1)
     h = max(leaf["h"] - inset[1] - inset[3], 1)
@@ -344,7 +375,7 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> 
     if not sash:
         box = paper(x, y, w, h)
         _filling(c, leaf["fill"], *box)
-        if leaf["fill"] == "glass":
+        if leaf["fill"] == "glass" and not leaf["in_sash"]:
             cx, cy, r = box[0] + box[2] / 2, box[1] + box[3] / 2, 1.1 * mm
             c.setStrokeColor(FIXED)
             c.setLineWidth(1)
@@ -362,7 +393,7 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> 
             c.setFillColor(PROFILE)
             c.setLineWidth(0.6)
             c.rect(px, py, pww, phh, stroke=1, fill=1)
-            b = min(it.sash, pw / 4, h / 4) * s
+            b = min(p.sash_width, pw / 4, h / 4) * s
             _filling(c, leaf["fill"], px + b, py + b, pww - 2 * b, phh - 2 * b)
             cx, cy, half = px + pww / 2, py + phh / 2, min(2.6 * mm, (pww - 2 * b) * 0.38)
             c.setStrokeColor(ARROW)
@@ -372,15 +403,17 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float) -> 
             _arrow(c, cx - half, cy, -1, 0, half * 0.7, 0.45)
             _arrow(c, cx + half, cy, 1, 0, half * 0.7, 0.45)
             _tag(c, f"{n}.{k + 1}", px + b, py + b, pww - 2 * b, phh - 2 * b)
+        px, py, pww, _ = paper(x, y, w, h)
+        _net_mark(c, sash, px, py, pww)
         return
 
-    o = it.overlap
+    o = p.sash_overlap
     sx, sy, sw, sh = x - o, y - o, w + 2 * o, h + 2 * o
     c.setStrokeColor(INK)
     c.setFillColor(PROFILE)
     c.setLineWidth(0.6)
     c.rect(*paper(sx, sy, sw, sh), stroke=1, fill=1)
-    b = min(it.sash, sw / 3, sh / 3)
+    b = min(p.sash_width, sw / 3, sh / 3)
     box = paper(sx + b, sy + b, sw - 2 * b, sh - 2 * b)
     _filling(c, leaf["fill"], *box)
     _opening_marks(c, sash, *box)
@@ -428,8 +461,24 @@ def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> No
     c.setFillColor(PROFILE)
     c.setLineWidth(0.9)
     c.rect(ox, bottom, plan.w * s, plan.h * s, stroke=1, fill=1)
+
+    def box(r):
+        return ox + r[0] * s, oy - (r[1] + r[3]) * s, r[2] * s, r[3] * s
+
+    def profile(r):
+        c.setStrokeColor(INK)
+        c.setFillColor(PROFILE)
+        c.setLineWidth(0.6)
+        c.rect(*box(r), stroke=1, fill=1)
+
+    for sash in plan.layout.framed:
+        profile(sash["outer"])
     for n, leaf in enumerate(plan.leaves, 1):
         _leaf(c, plan, n, leaf, ox, oy, s)
+    for sash in plan.layout.framed:
+        _opening_marks(c, sash["sash"], *box(sash["inner"]))
+    for r in plan.layout.shtulps:
+        profile(r)
 
     for rows, edge, sign in ((plan.top, oy, 1), (plan.bottom, bottom, -1)):
         for i, row in enumerate(rows):
@@ -524,7 +573,7 @@ class DrawingPage(Flowable):
         y -= 6 * mm
         c.setFont(FONT, 6.5)
         for kind, text in (("slide", "Razdvijnoy tabaqa"), ("fixed", "Qo'zg'almas oyna"),
-                           ("open", "Ochiladi, uchi — lup tomoni")):
+                           ("open", "Ochiladi, uchi — lup tomoni"), ("out", "Uzluksiz chiziq — tashqariga")):
             mx = 5 * mm
             if kind == "slide":
                 c.setStrokeColor(ARROW)
@@ -542,15 +591,25 @@ class DrawingPage(Flowable):
             else:
                 c.setStrokeColor(ARROW)
                 c.setLineWidth(0.45)
+                if kind == "open":
+                    c.setDash(2, 1.4)
                 c.lines([(mx + 2 * mm, y - 1.5 * mm, mx - 2 * mm, y), (mx + 2 * mm, y + 1.5 * mm, mx - 2 * mm, y)])
+                c.setDash()
             c.setFillColor(MUTED)
             c.drawString(9.5 * mm, y - 2, text)
             y -= 4.5 * mm
-        if self.data.warnings:
-            p = Paragraph("<br/>".join(escape(t) for t in self.data.warnings),
-                          ParagraphStyle("w", fontName=FONT, fontSize=6.5, leading=8, textColor=WARN))
-            _, ph = p.wrap(SIDE - 4 * mm, 60 * mm)
+        # as many warnings as fit above the logo; the data pages have them all
+        style = ParagraphStyle("w", fontName=FONT, fontSize=6.5, leading=8, textColor=WARN)
+        for i, text in enumerate(self.data.warnings):
+            p, more = Paragraph(escape(text), style), len(self.data.warnings) - i
+            _, ph = p.wrap(SIDE - 4 * mm, h)
+            if y - ph < 20 * mm + (8 if more > 1 else 0):
+                c.setFillColor(WARN)
+                c.setFont(BOLD, 6.5)
+                c.drawString(2 * mm, y - 8, f"Yana {more} ta ogohlantirish — keyingi betlarda")
+                break
             p.drawOn(c, 2 * mm, y - ph)
+            y -= ph
         _logo(c, 7 * mm, 5 * mm, 36 * mm)
 
 
@@ -607,6 +666,36 @@ def glass_rows(items: list[Item], names: dict[int, str]) -> list[list]:
     return out
 
 
+def sash_rows(items: list[Item]) -> list[list]:
+    """Every opening sash with what the drawing does not show in numbers: handle, direction, net."""
+    out = []
+
+    def walk(it: Item, cell: dict, first: int) -> int:
+        """Returns the number of the next cell."""
+        if cell.get("split"):
+            after = first
+            for child in cell["cells"]:
+                after = walk(it, child, after)
+        else:
+            after = first + 1
+        sash = cell.get("sash")
+        if sash:
+            w, h = it.result["cells"][first - 1]["sash_size"]
+            sliding, tilt = sash["type"] == "sliding", sash["type"] == "tilt"
+            at = (sash.get("handle") or {}).get("at", "middle")
+            notes = [t for t, on in (("tashqariga", sash.get("out")), ("moskit to'r", sash.get("net"))) if on]
+            k = sash["panels"] if sliding else 1
+            out.append([it.code, f"{first}–{after - 1}" if after - first > 1 else str(first), SASH_LABEL[sash["type"]],
+                        f"{num(w, 1)} × {num(h, 1)}", "—" if sliding else HINGE_LABEL[sash.get("hinge", "left")],
+                        "—" if sliding or tilt else f"o'rtada ({num(h / 2, 0)})" if at == "middle" else num(at),
+                        ", ".join(notes) or "—", str(k * it.count)])
+        return after
+
+    for it in items:
+        walk(it, it.design.get("root") or {}, 1)
+    return out
+
+
 def _data_story(data: SheetData) -> list:
     h1 = ParagraphStyle("h1", fontName=BOLD, fontSize=13, leading=16, textColor=INK)
     h2 = ParagraphStyle("h2", fontName=BOLD, fontSize=9.5, leading=12, textColor=INK, spaceBefore=10, spaceAfter=4, keepWithNext=1)
@@ -640,6 +729,12 @@ def _data_story(data: SheetData) -> list:
     story += [Paragraph("Oyna va to'ldirish", h2), _table(
         ["Konstruksiya", "Katak", "Turi", "Eni × bo'yi, mm", "Jami dona", "Jami m²"],
         glass_rows(items, data.glass_names), [28, 32, 54, 36, 20, 20], {3, 4, 5}, {3})]
+
+    sashes = sash_rows(items)
+    if sashes:
+        story += [Paragraph("Tabaqalar", h2), _table(
+            ["Konstruksiya", "Katak", "Turi", "Eni × bo'yi, mm", "Lup", "Ruchka, pastdan", "Belgi", "Jami"], sashes,
+            [26, 16, 32, 32, 14, 28, 30, 12], {3, 7}, {3})]
 
     other = [ln for ln in s["lines"] if not ln["bars"] and ln["item_id"] not in data.glass_names]
     if other:

@@ -32,6 +32,7 @@ class Role(models.TextChoices):
     DOOR_SASH = "door_sash", "Eshik tabaqasi profili"
     SLIDING_SASH = "sliding_sash", "Razdvijnoy tabaqa profili"
     MULLION = "mullion", "Impost profili (T)"
+    SHTULP = "shtulp", "Shtulp profili"
     BEAD = "bead", "Shtapik"
     RUBBER_GLASS = "rubber_glass", "Oyna rezinasi (oyna perimetri)"
     RUBBER_SASH = "rubber_sash", "Tabaqa rezinasi (tabaqa perimetri)"
@@ -49,10 +50,13 @@ class Role(models.TextChoices):
     SLIDING = "sliding", "Razdvijnoy tabaqa"
     MULLION_COUNT = "mullion_count", "Har impostga"
     MULLION_ENDS = "mullion_ends", "Impost uchlari (ulagich)"
+    SHTULP_COUNT = "shtulp_count", "Har shtulpga"
+    NET = "net", "Moskit to'r (dona)"
     GLASS_UNITS = "glass_units", "Oyna paketi (dona)"
 
 
-BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.BEAD}
+BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.SHTULP,
+             Role.BEAD}
 LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RAIL}
 AREA_ROLES = {Role.AREA, Role.PANEL, Role.LAMBRI}
 ROLE_UNIT = {**{r: Unit.BARS for r in BAR_ROLES}, **{r: Unit.M for r in LENGTH_ROLES},
@@ -72,6 +76,9 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
         "weld_allowance": "Payvand zaxirasi", "mullion_allowance": "Impost zaxirasi", "sash_overlap": "Tabaqa ustamasi",
         "glass_deduction_fixed": "Oyna ayirmasi (qo'zg'almas)", "glass_deduction_sash": "Oyna ayirmasi (tabaqa)",
         "bead_allowance": "Shtapik zaxirasi", "slide_overlap": "Razdvijnoy ustamasi",
+        "shtulp_gap": "Shtulp oralig'i", "shtulp_deduction": "Shtulp ayirmasi",
+        "sash_min_width": "Tabaqa eni, kamida", "sash_max_width": "Tabaqa eni, ko'pi bilan",
+        "sash_min_height": "Tabaqa bo'yi, kamida", "sash_max_height": "Tabaqa bo'yi, ko'pi bilan",
         "junk_pct": "Chiqindi %", "default_glass": "Asosiy oyna",
         "needs_check": "Tekshirilmagan", "is_active": "Faol",
     }
@@ -95,6 +102,13 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
     glass_deduction_sash = mm("Oyna ayirmasi — tabaqada, mm", "10")
     bead_allowance = mm("Shtapik zaxirasi, mm", "0")
     slide_overlap = mm("Razdvijnoy tabaqalar ustamasi, mm", "0")
+    shtulp_gap = mm("Shtulpda ikki tabaqa orasi, mm", "0")
+    shtulp_deduction = mm("Shtulp ayirmasi (tabaqa bo'yidan), mm", "0")
+    # what the hardware allows, sash outer size; 0 = not set. Outside it the drawing warns (adopt-profstroy-builder D5)
+    sash_min_width = mm("Tabaqa eni, kamida, mm", "0")
+    sash_max_width = mm("Tabaqa eni, ko'pi bilan, mm", "0")
+    sash_min_height = mm("Tabaqa bo'yi, kamida, mm", "0")
+    sash_max_height = mm("Tabaqa bo'yi, ko'pi bilan, mm", "0")
     junk_pct = models.DecimalField("Chiqindi (metrli mollar), %", max_digits=5, decimal_places=2, default=Decimal("3"),
                                    validators=[MinValueValidator(ZERO)])
     default_glass = models.ForeignKey("pricing.PriceListItem", null=True, blank=True, on_delete=models.SET_NULL,

@@ -15,16 +15,26 @@ the other. The frontend has no test runner: `design.ts` was checked by a one-off
 random edits validated by the Python engine), not by a kept test.
 
 ## 2. Sash
-- [ ] 2.1 Schema 2 validation: `sash.cells`, `sash.handle`, `sash.out`, `sash.net`; schema 1 golden test
-- [ ] 2.2 Engine: impost inside a sash (pieces, glass, beads), counts for nets
-- [ ] 2.3 Sash dialog: type, side, handle height, outwards, net; double-click flips the side
-- [ ] 2.4 Shtulp divider: role `shtulp`, validation, drawing
-- [ ] 2.5 `ProfileSystem` min / max sash width and height; engine warnings; shown on the cell and under the drawing
+- [x] 2.1 Schema 2 validation: a sash on a divided cell (D1), `sash.handle`, `sash.out`, `sash.net`; schema 1 golden test
+- [x] 2.2 Engine: impost inside a sash (pieces, glass, beads), counts for nets
+- [x] 2.3 Sash dialog: type, side, handle height, outwards, net; double-click flips the side
+- [x] 2.4 Shtulp divider: role `shtulp`, validation, drawing
+- [x] 2.5 `ProfileSystem` min / max sash width and height; engine warnings; shown on the cell and under the drawing
+- [ ] 2.6 From the workshop: `shtulp_gap`, `shtulp_deduction`, sash limits per system; price-list rows for the shtulp
+      profile and the net (until then the drawing warns and the price lists them as missing)
+
+Done here although planned for step 3: the PDF draws all of the above, prints the warnings and has a "Tabaqalar" table
+(size, hinge side, handle height, outwards, net), so nothing entered is lost on the way to the workshop. Opening lines
+are dashed for inwards and solid for outwards, in the editor and the PDF.
+
+Checked besides the kept tests: the old and the new engine on 7 400 random schema 1 designs with three sets of widths
+(identical), and 6 000 random edits with the new tree operations (accepted by the engine, counts add up, equal glass is
+equal, the PDF's openings are the engine's).
 
 ## 3. Drawing and PDF
 - [ ] 3.1 Mitred corners, handle with height, glass name in the cell, view label
 - [ ] 3.2 Dimension rows switch (all / overall / none), also for the PDF
-- [ ] 3.3 PDF follows 3.1; warnings printed
+- [ ] 3.3 PDF follows 3.1 (warnings are printed since step 2)
 
 ## 4. Templates and copies
 - [ ] 4.1 `ConstructionTemplate` model, services, API, seed the nine built-in ones

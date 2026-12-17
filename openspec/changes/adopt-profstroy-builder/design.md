@@ -6,11 +6,16 @@ resolution and repair logic. Rombo sells rectangular work with a few arches, so 
 `add-window-constructor` D2 stays and grows three things:
 
 ```
-leaf.sash.cells   — a sash may hold its own subtree (crossbar in a balcony door); no sash inside a sash
+split.sash        — a divided cell may have a sash: the imposts stand inside it (crossbar in a balcony door);
+                    no sash inside a sash, no imposts inside a sliding one
 split.dividers    — per gap between parts: "impost" (default) | "shtulp"
-leaf.sash.handle  — {"at": "middle"} | {"at": 1000}   (mm from the sash bottom)
-leaf.sash.out, leaf.sash.net — opens outwards, mosquito net
+sash.handle       — {"at": "middle"} | {"at": 1000}   (mm from the sash bottom; none = middle)
+sash.out, sash.net — opens outwards, mosquito net
 ```
+
+First written as `leaf.sash.cells`. Changed while building: a sash on a split cell says the same, keeps one kind of
+path ("root.cells.1.cells.0") and one walk over the tree, and schema 1 refused that combination, so no stored
+document has it. Sizes inside a sash still span the whole cell, so the outer dimension lines add up.
 
 `schema: 1` documents have none of these and mean what they meant. Rejected: *a vector model now*; it is the
 right base for polygons and facades, which are not planned, and it would re-open every engine test.
@@ -45,12 +50,22 @@ therefore takes away one impost (the cell and its neighbour), no longer the whol
 ## D4. A shtulp is a divider type, not a sash type
 The two sashes on its sides stay ordinary leaves with their own type and side; the divider between them
 produces a shtulp profile piece (role `shtulp`) instead of an impost, and no fixed post in the opening.
-Validation: both neighbours must hold a sash, hinges on the outer sides.
+Validation: both neighbours must hold a sash, hinges on the outer sides. Only between cells side by side.
+
+Sizes: the two sashes stand `shtulp_gap` apart at the axis and the shtulp is cut to sash height −
+`shtulp_deduction`. Both are numbers of the profile system, 0 until the workshop gives them: the sashes then touch and
+the shtulp is as long as the sash, i.e. never too short, and the drawing carries a warning. The help of ProfStroy
+defines the shtulp by its axis but gives no formula for the gap, so this reading needs a real order to check.
+
+In the editor choosing "Shtulp" hangs both sashes on the outer sides (and gives a cell without a sash one). An edit that
+takes one of the sashes away turns the shtulp back into an impost instead of leaving a drawing that cannot be saved.
 
 ## D5. Warnings are not errors
 ProfStroy warns on hardware limits and lets the order through; the workshop sometimes makes the oversize sash
 anyway. The engine returns `warnings: [{path, code, text}]` next to the result; errors (`EngineError`) stay for
 designs that cannot be calculated. The PDF prints warnings as it already does for unconfirmed systems.
+They are stored with the result: like the cut lengths, they say what was true when the construction was saved.
+Limits compare with the sash outer size; 0 = not set. A sliding panel counts as a sash.
 
 ## D6. Dialogs on the cell, panel for the result
 Today the right column mixes "what is selected" with "what it costs". Selecting a cell will open a small

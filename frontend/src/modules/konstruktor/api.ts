@@ -22,11 +22,14 @@ export type SystemListItem = {
 
 export const PARAMS = [
   "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance", "sash_overlap",
-  "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "slide_overlap",
+  "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "slide_overlap", "shtulp_gap", "shtulp_deduction",
 ] as const;
 export type ParamKey = (typeof PARAMS)[number];
+/** Sash outer size the hardware allows; 0 = no limit. */
+export const LIMITS = ["sash_min_width", "sash_max_width", "sash_min_height", "sash_max_height"] as const;
+export type LimitKey = (typeof LIMITS)[number];
 
-export type ProfileSystem = SystemListItem & Record<ParamKey, string> & {
+export type ProfileSystem = SystemListItem & Record<ParamKey | LimitKey, string> & {
   price_list_id: number; product_type_id: number | null; kerf_mm: string; trim_mm: string; junk_pct: string;
   default_glass_id: number | null; notes: string; items: SystemItem[]; updated_at: string;
 };
@@ -48,11 +51,14 @@ export type EngineCell = {
   n: number; path: string; x: number; y: number; w: number; h: number; opening: [number, number];
   fill: string; sash: { type: string; hinge: string } | null; glass?: [number, number]; sash_size?: [number, number];
 };
+/** The design can be made, but someone should look at it. `path` = the cell it is about. */
+export type EngineWarning = { path: string; code: string; text: string };
 export type EngineResult = {
   w: number; h: number; area_m2: number; pieces: EnginePiece[];
   glass: { cell: number; panel?: number; item: number | null; w: number; h: number; m2: number }[];
   fills: { cell: number; panel?: number; fill: string; w: number; h: number; m2: number }[];
   cells: EngineCell[]; counts: Record<string, number>; lengths_m: Record<string, number>;
+  warnings?: EngineWarning[]; // none on constructions saved before adopt-profstroy-builder step 2
 };
 
 export type PriceLine = {

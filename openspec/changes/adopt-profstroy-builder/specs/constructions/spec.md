@@ -55,8 +55,10 @@ sizes of the split at `path` ("root.cells.1") changed so that the parts are equa
 
 ### Requirement: Sash details
 A sash SHALL also hold a handle height (`middle` or mm from the sash bottom), "opens outwards", "mosquito net",
-and optionally its own split (an impost inside the sash); a sash inside a sash is refused. The engine SHALL add
-the inner impost's piece and count nets per sash.
+and optionally its own split (an impost inside the sash); a sash inside a sash, an impost inside a sliding sash and a
+handle above the sash are refused. The engine SHALL add the inner impost's piece and count nets per sash. A net that
+the system has no price-list row for SHALL be listed as missing from the price. The drawing PDF SHALL list every sash
+with its size, hinge side, handle height, direction and net.
 
 #### Scenario: Balcony door with a crossbar
 - WHEN a door sash 750 × 2150 is split horizontally into 1400 (glass) and 750 (panel)
@@ -66,17 +68,32 @@ the inner impost's piece and count nets per sash.
 - WHEN a cell inside a sash gets a sash
 - THEN 400 on that cell: "Tabaqa ichida tabaqa bo'lmaydi"
 
+#### Scenario: Open the other way
+- WHEN a sash on the drawing is double-clicked in an editable construction
+- THEN its hinges move to the other side; a sash that meets another at a shtulp stays as it is
+
+#### Scenario: Older constructions
+- WHEN a construction drawn before these details existed is calculated again
+- THEN its pieces, glass and counts are the same as before
+
 ### Requirement: Shtulp divider
 A divider between two parts SHALL be an impost (default) or a shtulp. A shtulp needs a sash on both sides with
-hinges on the outer sides; it produces a piece of role `shtulp` and no impost.
+hinges on the outer sides, side by side; it produces a piece of role `shtulp` and no impost. The distance between the
+two sashes and what the shtulp is shorter than the sash by are numbers of the profile system; while the distance is
+0 the result SHALL carry a warning.
 
 #### Scenario: Fixed pane next to a shtulp
 - WHEN the divider between a fixed pane and a sash is set to shtulp
 - THEN 400: "Shtulpning ikki tomonida tabaqa bo'lsin"
 
+#### Scenario: Two sashes without a post
+- WHEN a 1300 mm frame (frame width 60, sash overlap 8) of two equal parts is divided by a shtulp with a 12 mm gap
+- THEN both sashes are 592 mm wide, there is one shtulp piece and no impost piece
+
 ### Requirement: Sash size warnings
-A profile system SHALL hold minimum and maximum sash width and height. The engine SHALL return a warning with the
-cell's path for a sash outside them; saving is not refused.
+A profile system SHALL hold minimum and maximum sash width and height (0 = no limit; a maximum below its minimum is
+refused). The engine SHALL return a warning with the cell's path for a sash outside them; saving is not refused. The
+editor SHALL mark the cell and list the warnings under the drawing, and the drawing PDF SHALL print them.
 
 #### Scenario: Oversize sash
 - WHEN a tilt-turn sash 1500 × 2400 is drawn on a system whose maximum sash is 1000 × 2200

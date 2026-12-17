@@ -31,7 +31,8 @@ from apps.projects.models import EDITABLE_STATUSES, ProjectStatus, round_sum
 ZERO = Decimal("0")
 PARAM_FIELDS = ("frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance",
                 "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
-                "slide_overlap")
+                "slide_overlap", "shtulp_gap", "shtulp_deduction", "sash_min_width", "sash_max_width",
+                "sash_min_height", "sash_max_height")
 
 
 # ------------------------------------------------------------------ profile systems
@@ -65,6 +66,14 @@ def _check_glass(system: ProfileSystem) -> None:
         raise ValidationFailed("Asosiy oyna shu tizimning narx ro'yxatidan bo'lsin", field="default_glass")
 
 
+def _check_limits(system: ProfileSystem) -> None:
+    for side, what in (("width", "eni"), ("height", "bo'yi")):
+        least, most = getattr(system, f"sash_min_{side}"), getattr(system, f"sash_max_{side}")
+        if most and least > most:
+            raise ValidationFailed(f"Tabaqa {what}: kamida {float(least):g}, ko'pi bilan {float(most):g} — teskari yozilgan",
+                                   field=f"sash_max_{side}")
+
+
 def _save_system(system: ProfileSystem) -> None:
     try:
         with transaction.atomic():
@@ -89,6 +98,7 @@ def _sync_items(system: ProfileSystem, items: list[dict], *, actor) -> None:
 def system_create(*, actor, items: list[dict] | None = None, **fields) -> ProfileSystem:
     system = ProfileSystem(**fields)
     _check_glass(system)
+    _check_limits(system)
     system.stamp(actor, created=True)
     _save_system(system)
     if items:
@@ -102,6 +112,7 @@ def system_update(system: ProfileSystem, *, actor, items: list[dict] | None = No
     for k, v in fields.items():
         setattr(system, k, v)
     _check_glass(system)
+    _check_limits(system)
     system.stamp(actor)
     _save_system(system)
     if items is not None:
@@ -166,7 +177,7 @@ def price_lines(entries: list[tuple]) -> dict:
         count_total += count
         area += _q(res["area_m2"]) * count
         sources = {**res["counts"], **res["lengths_m"], "sash_count": res["counts"]["sash"],
-                   "mullion_count": res["counts"]["mullion"]}
+                   "mullion_count": res["counts"]["mullion"], "shtulp_count": res["counts"].get("shtulp", 0)}
         # profiles → pieces per mapped item
         for role in BAR_ROLES:
             role_pieces = [p for p in res["pieces"] if p["role"] == role]
@@ -191,6 +202,10 @@ def price_lines(entries: list[tuple]) -> dict:
                 why[g["item"]].add("Oyna")
             else:
                 miss(f"{system.pk}:glass", f"Oyna — tanlanmagan ({system.name})", _q(g["m2"]) * count, "m²")
+        # a net is asked for by hand, so it must not vanish from the price when the system has no row for it
+        nets = res["counts"].get("net", 0)
+        if nets and not maps.get((system.pk, Role.NET)):
+            miss(f"{system.pk}:net", f"{Role.NET.label} ({system.name})", _q(nets) * count, "dona")
         # everything else: source quantity × factor
         for (sid, role), mapped in maps.items():
             if sid != system.pk or role in BAR_ROLES:
@@ -367,6 +382,8 @@ def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, by
                 for s in systems.values() if s.needs_check]
     warnings += [f"«{s.name}»: razdvijnoy ustamasi 0 — tabaqa eni tabaqalar ustma-ust tushmasdan hisoblangan."
                  for pk, s in systems.items() if pk in sliding and not s.slide_overlap]
+    # the engine's own, as they were when the construction was saved (older results have none)
+    warnings += dict.fromkeys(f"{c.code}: {w['text']}." for c in rows for w in c.result.get("warnings", []))
     area = sum((c.area_m2 * c.count for c in rows), ZERO)
     data = drawing.SheetData(
         number=project.code if construction_id is None else f"{project.code} · {rows[0].code}",
@@ -378,8 +395,7 @@ def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, by
                # not kept in the Loyiha: empty lines to fill by hand
                ("Perfougol", ""), ("Rels", ""), ("Lift", ""), ("Etaj", "")],
         items=[drawing.Item(code=c.code, name=c.name, count=c.count, system=c.system.name, design=c.design,
-                            result=c.result, frame=float(c.system.frame_width), mullion=float(c.system.mullion_width),
-                            sash=float(c.system.sash_width), overlap=float(c.system.sash_overlap)) for c in rows],
+                            result=c.result, params=params_of(c.system)) for c in rows],
         summary=price_lines([(c.system, c.result, c.count, c.code) for c in rows]),
         glass_names=glass_names, warnings=warnings)
     name = f"Chizma-{project.code}" + (f"-{rows[0].code}" if construction_id is not None else "")

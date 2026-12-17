@@ -4,16 +4,18 @@ import { useState, type KeyboardEvent } from "react";
 import { Button, Dialog, ErrorNote, Field, Input, Segmented } from "@/components/ui";
 import { toNum } from "@/lib/format";
 
-import { divideCell, evenSizes, MIN_CELL, mm, sizesAt, sizesEvery, spanOf, type Design, type Path } from "./design";
+import { divideCell, evenSizes, MIN_CELL, mm, sizesAt, sizesEvery, spanOf, type Design, type Path, type Sash } from "./design";
 import { WindowDrawing, type Widths } from "./WindowDrawing";
 
 type Mode = "at" | "every" | "equal";
 const MAX_PARTS = 12;
 
-export function DivideDialog({ design, path, widths, hasSash, onClose, onDivide }: {
-  design: Design; path: Path; widths: Widths; hasSash: boolean; onClose: () => void; onDivide: (dir: "v" | "h", sizes: number[]) => void;
+export function DivideDialog({ design, path, widths, sash, inSash: initial, onClose, onDivide }: {
+  design: Design; path: Path; widths: Widths; sash?: Sash | null; inSash: boolean; onClose: () => void;
+  onDivide: (dir: "v" | "h", sizes: number[], inSash: boolean) => void;
 }) {
   const span = spanOf(design, path);
+  const [inSash, setInSash] = useState(initial);
   const [dir, setDir] = useState<"v" | "h">(span.w >= 2 * MIN_CELL ? "v" : "h");
   const [mode, setMode] = useState<Mode>("at");
   const [from, setFrom] = useState<"start" | "end">("start");
@@ -27,7 +29,7 @@ export function DivideDialog({ design, path, widths, hasSash, onClose, onDivide 
     : mode === "every" ? sizesEvery(total, toNum(step), from)
       : Number.isInteger(toNum(parts)) && toNum(parts) >= 2 && toNum(parts) <= MAX_PARTS ? evenSizes(total, toNum(parts)) : [];
   const error = problem(mode, sizes, total, mode === "every" ? toNum(step) : 0);
-  const divide = () => { if (!error) onDivide(dir, sizes); };
+  const divide = () => { if (!error) onDivide(dir, sizes, inSash); };
   const enter = (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); divide(); } };
 
   const sides = dir === "v" ? ["Chapdan", "O'ngdan"] : ["Tepadan", "Pastdan"];
@@ -40,6 +42,7 @@ export function DivideDialog({ design, path, widths, hasSash, onClose, onDivide 
       footer={<><Button variant="ghost" onClick={onClose}>Bekor qilish</Button><Button onClick={divide} disabled={!!error}>Bo'lish</Button></>}>
       <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_240px]">
         <div className="grid content-start gap-4">
+          {sash && sash.type !== "sliding" && <WhereToDivide value={inSash} onChange={setInSash} />}
           <div className="grid justify-items-start gap-1.5">
             <span className="text-sm font-medium">Impost</span>
             <Segmented value={dir} onChange={setDir} options={[{ value: "v", label: "Vertikal" }, { value: "h", label: "Gorizontal" }]} />
@@ -77,14 +80,25 @@ export function DivideDialog({ design, path, widths, hasSash, onClose, onDivide 
 
           {error ? <ErrorNote error={error} /> : <p className="text-sm tabular">Qismlar: <b className="font-semibold">{sizes.join(" + ")}</b> mm</p>}
           <p className="text-xs text-muted">
-            O'lcham katak chetidan impost o'qigacha ({mm(total)} mm ichida).{hasSash && " Tabaqa birinchi qismda qoladi."}
+            O'lcham katak chetidan impost o'qigacha ({mm(total)} mm ichida).{sash && !inSash && " Tabaqa bitta qismda qoladi."}
           </p>
         </div>
         <div className="grid place-items-center rounded-xl border border-line bg-ground/60 p-2">
-          <WindowDrawing design={error ? design : divideCell(design, path, dir, sizes).design} widths={widths} className="h-56 w-full" />
+          <WindowDrawing design={error ? design : divideCell(design, path, dir, sizes, inSash).design} widths={widths} className="h-56 w-full" />
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** A cell with a sash can be divided two ways: a post in the frame, or a crossbar in the sash itself. */
+export function WhereToDivide({ value, onChange, size = "md" }: { value: boolean; onChange: (inSash: boolean) => void; size?: "md" | "sm" }) {
+  return (
+    <div className="grid justify-items-start gap-1.5">
+      {size === "md" && <span className="text-sm font-medium">Qayerda</span>}
+      <Segmented size={size} value={value ? "sash" : "frame"} onChange={(v) => onChange(v === "sash")}
+        options={[{ value: "frame", label: "Romda" }, { value: "sash", label: "Tabaqa ichida" }]} />
+    </div>
   );
 }
 

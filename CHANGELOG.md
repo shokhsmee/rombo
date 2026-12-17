@@ -17,6 +17,16 @@ Newest first. Each entry: date · change-id (if any) · what · why (one line).
   - Fixed: undo right after dividing a cell blanked the page and lost the drawing; resizing a part of a balcony
     block was refused because the windows inside did not follow.
   - Why: equal parts to the impost axis give unequal glass, and exact sizes took several steps in a side panel.
+- `adopt-profstroy-builder`, step 2 (the sash):
+  - An impost can stand inside a sash (balcony door with a crossbar): "Bo'lish" asks "Romda" or "Tabaqa ichida".
+  - "Tabaqa sozlamalari…": handle height (middle or mm from the bottom), opens outwards, mosquito net. A double click
+    on a cell moves the hinges to the other side.
+  - Shtulp between two sashes: no fixed post, its own profile in the cut list. New roles `shtulp`, `shtulp_count`, `net`.
+  - Profile system: sash limits (min / max width and height), `shtulp_gap`, `shtulp_deduction`. A sash outside the
+    limits is marked on the drawing, listed under it and printed on the PDF; saving is not stopped.
+  - Chizma PDF: a table of sashes. Opening lines are now dashed for inwards and solid for outwards.
+  - Constructions saved earlier keep their numbers: a test compares the engine with its output before this change.
+  - Why: balcony doors and two-leaf windows without a post could not be drawn, and handle heights went by phone.
 - `docs/reference/profstroy-method.md`: how ProfStroy 4 lets a user draw and how it derives sizes, restated for
   the konstruktor. Why: the next builder change is modelled on it.
 

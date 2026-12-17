@@ -230,11 +230,12 @@ def test_drawing_pdf_without_constructions(admin):
 def test_drawing_data_rows(admin):
     """The data pages: equal pieces and panes are one row, × the construction's count."""
     from apps.konstruktor.drawing import Item, cut_rows, glass_rows
+    from apps.konstruktor.engine import Params
 
     p = _project(admin)
     c = _construction(admin, p["id"], design=_newton(5640), count=2)
-    item = Item(code=c["code"], name="", count=2, system="", design=c["design"], result=c["result"], frame=38,
-                mullion=38, sash=38, overlap=8)
+    item = Item(code=c["code"], name="", count=2, system="", design=c["design"], result=c["result"],
+                params=Params())
     assert sum(int(r[3]) for r in cut_rows([item]) if r[1] == "Razdvijnoy tabaqa") == 48
     rows = glass_rows([item], {})
     assert [r[1] for r in rows][-1] == "4.1–4.6" and rows[-1][4] == "12"
@@ -268,3 +269,81 @@ def test_equalise_needs_the_page_right(api, admin):
     body = {"system_id": _system(admin)["id"], "design": WINDOW, "path": "root", "by": "axis"}
     assert login(api, "begona", "password123").post(f"{K}/constructions/equalise/", body,
                                                     format="json").status_code == 403
+
+
+# ------------------------------------------------------------------ the sash (adopt-profstroy-builder step 2)
+
+# balcony block: a door with a crossbar, then two sashes that meet at a shtulp
+BALCONY = {"w": 2100, "h": 2150, "root": {"split": "v", "sizes": [750, 1350], "cells": [
+    {"split": "h", "sizes": [1400, 750], "cells": [{"fill": "glass"}, {"fill": "panel"}],
+     "sash": {"type": "door", "hinge": "left", "handle": {"at": 1000}, "out": True}},
+    {"split": "v", "sizes": [675, 675], "dividers": ["shtulp"], "cells": [
+        {"fill": "glass", "sash": {"type": "tilt_turn", "hinge": "left", "net": True}},
+        {"fill": "glass", "sash": {"type": "turn", "hinge": "right"}}]}]}}
+
+
+def test_sash_warnings_do_not_stop_the_drawing(admin):
+    s = _system(admin)
+    body = {"system_id": s["id"], "design": {"w": 1560, "h": 2460, "root": WINDOW["root"]["cells"][1]}}
+    r = admin.post(f"{K}/constructions/preview/", body, format="json")
+    assert r.status_code == 200 and r.json()["result"]["warnings"] == []  # no limits until the workshop gives them
+    r = admin.patch(f"{K}/systems/{s['id']}/", {"sash_max_width": "1000", "sash_max_height": "2200"}, format="json")
+    assert r.status_code == 200, r.content
+    r = admin.post(f"{K}/constructions/preview/", body, format="json")
+    assert r.status_code == 200, r.content
+    (w,) = r.json()["result"]["warnings"]
+    assert w["path"] == "root" and "1000" in w["text"] and "2200" in w["text"]
+    p = _project(admin)
+    c = _construction(admin, p["id"], design=body["design"])
+    assert c["result"]["warnings"] == [w]
+    assert admin.get(f"{K}/projects/{p['id']}/drawing/").status_code == 200
+
+
+def test_sash_limits_the_wrong_way_round(admin):
+    r = admin.patch(f"{K}/systems/{_system(admin)['id']}/", {"sash_min_width": "900", "sash_max_width": "400"},
+                    format="json")
+    assert r.status_code == 400 and r.json()["error"]["field"] == "sash_max_width"
+    assert "900," in r.json()["error"]["message"]
+
+
+def test_shtulp_next_to_a_fixed_pane(admin):
+    bad = {"w": 1200, "h": 1400, "root": {**WINDOW["root"], "dividers": ["shtulp"]}}
+    r = admin.post(f"{K}/constructions/preview/", {"system_id": _system(admin)["id"], "design": bad}, format="json")
+    assert r.status_code == 400
+    assert r.json()["error"]["field"] == "design.root.cells.0"
+    assert r.json()["error"]["message"] == "Shtulpning ikki tomonida tabaqa bo'lsin"
+
+
+def test_shtulp_and_net_reach_the_price(admin):
+    """Not in the price list yet: both are named as missing, so the price is not quietly too low."""
+    s = _system(admin)
+    body = {"system_id": s["id"], "design": BALCONY, "count": 2}
+    miss = {u["label"]: u for u in admin.post(f"{K}/constructions/preview/", body, format="json").json()["unmapped"]}
+    assert miss["Shtulp profili (Rombo Termo 65)"]["unit"] == "m"
+    assert miss["Moskit to'r (dona) (Rombo Termo 65)"]["qty"] == "2.00"
+    items = [{k: i[k] for k in ("role", "price_list_item", "factor", "round_up")} for i in s["items"]]
+    bar = next(i["price_list_item"] for i in s["items"] if i["role"] == "mullion")
+    pcs = next(i["price_list_item"] for i in s["items"] if i["role"] == "mullion_ends")
+    items += [{"role": "shtulp", "price_list_item": bar}, {"role": "net", "price_list_item": pcs},
+              {"role": "shtulp_count", "price_list_item": pcs, "factor": "3"}]
+    assert admin.patch(f"{K}/systems/{s['id']}/", {"items": items}, format="json").status_code == 200
+    out = admin.post(f"{K}/constructions/preview/", body, format="json").json()
+    assert out["unmapped"] == []
+    # per window: 2 crossbar and impost × 2 ends + 1 net + 1 shtulp × 3
+    assert next(ln for ln in out["lines"] if ln["item_id"] == pcs)["qty"] == f"{2 * (4 + 1 + 3)}.00"
+
+
+def test_drawing_pdf_with_sash_details(admin):
+    from apps.konstruktor.drawing import Item, cut_rows, sash_rows
+    from apps.konstruktor.engine import Params
+
+    p = _project(admin)
+    c = _construction(admin, p["id"], design=BALCONY, count=2)
+    r = admin.get(f"{K}/projects/{p['id']}/drawing/")
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+    item = Item(code="KS", name="", count=2, system="", design=c["design"], result=c["result"], params=Params())
+    assert [r[1:3] + r[4:] for r in sash_rows([item])] == [
+        ["1–2", "Eshik", "chap", "1000", "tashqariga", "2"],
+        ["3", "Burilma-qiyalama", "chap", f"o'rtada ({(2150 - 2 * 38 + 16) / 2:.0f})", "moskit to'r", "2"],
+        ["4", "Burilma", "o'ng", f"o'rtada ({(2150 - 2 * 38 + 16) / 2:.0f})", "—", "2"]]
+    assert [r[3] for r in cut_rows([item]) if r[1] == "Shtulp"] == ["2"]
