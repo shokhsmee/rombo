@@ -42,6 +42,10 @@ Newest first. Each entry: date · change-id (if any) · what · why (one line).
   - Why: the sheet had no handles, glass had to be looked up by cell number, and nothing said which side it shows.
 - `docs/reference/profstroy-method.md`: how ProfStroy 4 lets a user draw and how it derives sizes, restated for
   the konstruktor. Why: the next builder change is modelled on it.
+- fix(platform) — Live updates (`/ws/live/`) on Redis: the channel layer's read timeout is now 15 s (connect 5 s).
+  Why: redis-py 8's default 5 s read timeout equals channels_redis's 5 s blocking read, so an idle socket died
+  with `TimeoutError: Timeout reading from 127.0.0.1:6379` (thousands a day in production) and missed events
+  until the browser reconnected. Celery is not affected (kombu sets no read timeout, polls every 1 s).
 
 ## 2026-12-16
 - `add-drawing-sheet`:
