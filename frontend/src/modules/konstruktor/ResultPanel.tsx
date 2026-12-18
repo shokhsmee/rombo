@@ -1,18 +1,25 @@
 // What the engine made of the drawing: price lines, cut pieces, glass sizes — the numbers sales can trust.
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Recycle } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 
+import { useCan } from "@/auth/AuthProvider";
 import { Segmented, Spinner } from "@/components/ui";
 import { fmtMoney } from "@/lib/format";
 
-import type { EnginePiece, Preview, Priced } from "./api";
+import type { EnginePiece, LambriStrips, Preview, Priced } from "./api";
 
 const ROLE_LABEL: Record<string, string> = {
-  frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", sliding_sash: "Razdvijnoy tabaqa", mullion: "Impost (T)", bead: "Shtapik",
+  frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", sliding_sash: "Razdvijnoy tabaqa", mullion: "Impost (T)",
+  shtulp: "Shtulp", bead: "Shtapik",
 };
 
-export function ResultPanel({ preview, busy, currency }: { preview: Preview | null; busy: boolean; currency: string }) {
+export function ResultPanel({ preview, busy, currency, projectId }: {
+  preview: Preview | null; busy: boolean; currency: string; projectId?: number;
+}) {
   const [tab, setTab] = useState<"price" | "pieces" | "glass">("price");
+  const canOffcuts = useCan("offcuts").view;
+  const hint = canOffcuts ? preview?.offcuts ?? [] : [];
   return (
     <section className="grid gap-3 rounded-xl border border-line bg-surface p-4 shadow-[var(--shadow-card)]">
       <div className="flex items-center justify-between gap-2">
@@ -20,6 +27,15 @@ export function ResultPanel({ preview, busy, currency }: { preview: Preview | nu
         <Segmented size="sm" value={tab} onChange={setTab}
           options={[{ value: "price", label: "Narx" }, { value: "pieces", label: "Detallar" }, { value: "glass", label: "Oynalar" }]} />
       </div>
+      {hint.length > 0 && (
+        <div className="flex gap-2 rounded-lg bg-info-soft px-3 py-2 text-xs text-info">
+          <Recycle className="mt-0.5 size-3.5 shrink-0" strokeWidth={1.75} />
+          <p>
+            Omborda mos qoldiq: {hint.map((h) => `${h.item_name} ${h.length_mm} mm × ${h.count}`).join(", ")}.
+            {projectId ? <> Ishlatish — <Link to={`/projects/${projectId}/cut-plan`} className="font-semibold underline">Raskroy</Link>da.</> : null}
+          </p>
+        </div>
+      )}
       {!preview ? <p className="text-sm text-muted">Hisoblanmoqda…</p> : (
         <>
           {tab === "price" && <PriceTable data={preview} currency={currency} />}
@@ -32,7 +48,8 @@ export function ResultPanel({ preview, busy, currency }: { preview: Preview | nu
                   <tr key={`${g.cell}.${g.panel ?? 0}`} className="border-t border-line"><td className="py-1.5">{g.cell}{g.panel && `.${g.panel}`}</td><td className="tabular">{Math.round(g.w)} × {Math.round(g.h)}</td><td className="text-right tabular">{g.m2.toFixed(3)}</td></tr>
                 ))}
                 {preview.result.fills.map((f) => (
-                  <tr key={`f${f.cell}.${f.panel ?? 0}`} className="border-t border-line text-muted"><td className="py-1.5">{f.cell}{f.panel && `.${f.panel}`}</td><td className="tabular">{f.fill === "panel" ? "Panel" : "Lambri"} {Math.round(f.w)} × {Math.round(f.h)}</td><td className="text-right tabular">{f.m2.toFixed(3)}</td></tr>
+                  <tr key={`f${f.cell}.${f.panel ?? 0}`} className="border-t border-line text-muted"><td className="py-1.5">{f.cell}{f.panel && `.${f.panel}`}</td><td className="tabular">{f.fill === "panel" ? "Panel" : "Lambri"} {Math.round(f.w)} × {Math.round(f.h)}
+                      {f.lambri && <div className="text-2xs">{f.lambri.strips} ta lamel {f.lambri.width} × {Math.round(f.lambri.length)}{lastCut(f.lambri) && `, oxirgisi ${lastCut(f.lambri)}`}</div>}</td><td className="text-right tabular">{f.m2.toFixed(3)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -42,6 +59,9 @@ export function ResultPanel({ preview, busy, currency }: { preview: Preview | nu
     </section>
   );
 }
+
+/** The width the last strip is cut to, when it is not a whole one. */
+export const lastCut = (s: LambriStrips) => (Math.abs(s.last - s.width) < 0.05 ? null : `${Number(s.last.toFixed(1))} mm`);
 
 export function PriceTable({ data, currency, compact }: { data: Priced; currency: string; compact?: boolean }) {
   const total = Number(data.totals[currency] ?? 0);

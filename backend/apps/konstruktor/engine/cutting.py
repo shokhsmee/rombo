@@ -2,6 +2,9 @@
 
 Deterministic: the same pieces give the same plan. Each piece takes its length plus one kerf (the cut that
 frees it); the last piece on a bar may take the end without a kerf when it fits exactly.
+
+Stored offcuts (add-profile-offcuts D6) are bars that exist before the first new one is opened: their own
+length, no end trim. `count` is the number of new bars only — what is bought and priced.
 """
 
 from __future__ import annotations
@@ -20,22 +23,27 @@ class Bar:
     capacity: float
     pieces: list[dict] = field(default_factory=list)
     used: float = 0.0
+    offcut: dict | None = None  # a stored offcut this bar is, {id, code, name, length}
 
     @property
     def remaining(self) -> float:
         return self.capacity - self.used
 
 
-def cut(pieces: list[dict], *, bar_length: float, kerf: float = 5, trim: float = 0) -> dict:
-    """pieces: [{length, label, ...}] → {bars: [{pieces, used, offcut}], count, total_length, waste_pct}."""
+def cut(pieces: list[dict], *, bar_length: float, kerf: float = 5, trim: float = 0,
+        stock: list[dict] | None = None) -> dict:
+    """pieces: [{length, label, ...}], stock: [{id, length, ...}] stored offcuts →
+    {bars: [{pieces, used, offcut, stock?}], count (new bars), stock_used, stock_unused: [ids], total_length,
+    waste_pct}."""
     if bar_length <= 0:
         raise CutError("Profil (xlist) uzunligi kiritilmagan")
     capacity = bar_length - trim
-    bars: list[Bar] = []
+    bars: list[Bar] = [Bar(float(s["length"]), offcut=s)
+                       for s in sorted(stock or [], key=lambda s: (float(s["length"]), s["id"]))]
     ordered = sorted(pieces, key=lambda x: (-x["length"], x.get("label", "")))
     for pc in ordered:
         length = float(pc["length"])
-        if length > capacity + 1e-6:
+        if length > capacity + 1e-6 and not any(b.offcut and b.remaining + 1e-6 >= length for b in bars):
             raise CutError(f"Profil xlistdan uzun: {pc.get('label', '')} {length:g} mm > {capacity:g} mm",
                            pc.get("label", ""))
         best, best_left = None, None
@@ -51,12 +59,18 @@ def cut(pieces: list[dict], *, bar_length: float, kerf: float = 5, trim: float =
         take = length + kerf if best.remaining - length >= kerf else length
         best.used += take
         best.pieces.append(pc)
+    used = [b for b in bars if b.pieces]
+    used.sort(key=lambda b: b.offcut is None)  # stored offcuts first, then new bars in the order opened
+    new = sum(1 for b in used if b.offcut is None)
     total = sum(float(p["length"]) for p in pieces)
-    stock = bar_length * len(bars)
+    material = bar_length * new + sum(b.capacity for b in used if b.offcut)
     return {
-        "count": len(bars),
+        "count": new,
         "bar_length": bar_length,
+        "stock_used": len(used) - new,
+        "stock_unused": [b.offcut["id"] for b in bars if b.offcut and not b.pieces],
         "total_length": round(total, 1),
-        "waste_pct": round((stock - total) / stock * 100, 1) if stock else 0.0,
-        "bars": [{"pieces": b.pieces, "used": round(b.used, 1), "offcut": round(b.remaining, 1)} for b in bars],
+        "waste_pct": round((material - total) / material * 100, 1) if material else 0.0,
+        "bars": [{"pieces": b.pieces, "used": round(b.used, 1), "offcut": round(b.remaining, 1),
+                  **({"stock": b.offcut} if b.offcut else {})} for b in used],
     }

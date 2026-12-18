@@ -70,6 +70,7 @@ class Pages:
     STOCK = "stock"
     PRODUCTS = "products"
     WAREHOUSES = "warehouses"
+    OFFCUTS = "offcuts"  # profile offcuts kept from the Raskroy (add-profile-offcuts)
     SERVICE_REQUESTS = "service_requests"
     SERVICE_MASTERS = "service_masters"
     MCP = "mcp"  # Claude (MCP) tokens
@@ -95,6 +96,7 @@ PAGES: tuple[PageDef, ...] = (
     PageDef(Pages.STOCK, "Qoldiqlar", "Ombor", VIEW_ONLY),
     PageDef(Pages.PRODUCTS, "Mahsulotlar", "Ombor"),
     PageDef(Pages.WAREHOUSES, "Omborlar", "Ombor", (Action.VIEW, Action.CREATE, Action.UPDATE, Action.DELETE)),
+    PageDef(Pages.OFFCUTS, "Profil qoldiqlari", "Ombor"),
     PageDef(Pages.SERVICE_REQUESTS, "Servis arizalari", "Servis"),
     PageDef(Pages.SERVICE_MASTERS, "Ustalar", "Servis"),
     PageDef(Pages.BOM, "Tarkiblar (BOM)", "Ishlab chiqarish"),

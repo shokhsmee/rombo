@@ -2,6 +2,58 @@
 
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
+## 2026-12-18
+- `add-profile-offcuts`: Raskroy leftovers can go to stock. Per profile system (Sozlamalar → Profil tizimlari →
+  "Qoldiqlar": on/off, shortest length kept) the Raskroy of a Loyiha in production lists leftovers as
+  "profile · length × count"; the manager ticks them, sets how many and a name (default the profile name) →
+  "Omborga olish" (QL-00001 per piece). A later Loyiha's Raskroy offers free offcuts of its profiles that at least one
+  of its pieces fits (shorter ones are not shown); "Ishlatish" reserves one and the cut saws from it first, so fewer
+  new bars are priced. The editor shows a hint only. New page Ombor → "Profil qoldiqlari" (page key `offcuts`).
+  Why: kept pieces were on the rack but unknown to the program, so new bars were bought for short parts.
+- `add-section-sizes-and-lambri`: the selected cell's panel has "Eni" / "Bo'yi" inputs (mm, to the impost axis);
+  the neighbour on the side picked gives way, or the frame size changes when no split crosses the cell. A lambri
+  cell carries its strip (lamel) width 50–600 mm and direction (yotiq / tik): the engine counts strips, their
+  length and the last strip's cut width (roles `lambri_strips`, `lambri`; migration 0005, choices only); the
+  editor and the Chizma PDF draw the strips to scale, and the PDF lists them. Why: the user could not size one
+  section, and lambri was only an area.
+- `add-drawings-menu`: sidebar → Savdo → "Chizmalar" (/drawings) lists the constructions of every Loyiha
+  (thumbnail, Loyiha and client, size, m², system; search, system filter). "Yangi chizma" starts a drawing for an
+  existing editable Loyiha or opens a draft Loyiha (name + client) in the same dialog. Construction rows in the
+  API carry their Loyiha. Why: a drawing could only be reached from inside a Loyiha card.
+- `adopt-profstroy-builder`, step 1 (typing sizes):
+  - Any number on a dimension line of the drawing can be clicked and typed over; the part that gives way is marked.
+  - "Aniq o'lcham bilan…" divides a cell at N mm from either side, every N mm, or into n equal parts.
+  - "Teng bo'lish" by glass, by light opening or by axis: `POST /konstruktor/constructions/equalise/`.
+  - A new construction starts with the system, glass and product type of the Loyiha's last one. Choosing a system
+    with another price list clears glass picked from the old list (it was priced silently before).
+  - "Qo'shni katak bilan birlashtirish" takes away one impost, not the whole row.
+  - Fixed: undo right after dividing a cell blanked the page and lost the drawing; resizing a part of a balcony
+    block was refused because the windows inside did not follow.
+  - Why: equal parts to the impost axis give unequal glass, and exact sizes took several steps in a side panel.
+- `adopt-profstroy-builder`, step 2 (the sash):
+  - An impost can stand inside a sash (balcony door with a crossbar): "Bo'lish" asks "Romda" or "Tabaqa ichida".
+  - "Tabaqa sozlamalari…": handle height (middle or mm from the bottom), opens outwards, mosquito net. A double click
+    on a cell moves the hinges to the other side.
+  - Shtulp between two sashes: no fixed post, its own profile in the cut list. New roles `shtulp`, `shtulp_count`, `net`.
+  - Profile system: sash limits (min / max width and height), `shtulp_gap`, `shtulp_deduction`. A sash outside the
+    limits is marked on the drawing, listed under it and printed on the PDF; saving is not stopped.
+  - Chizma PDF: a table of sashes. Opening lines are now dashed for inwards and solid for outwards.
+  - Constructions saved earlier keep their numbers: a test compares the engine with its output before this change.
+  - Why: balcony doors and two-leaf windows without a post could not be drawn, and handle heights went by phone.
+- `adopt-profstroy-builder`, step 3 (the drawing and the PDF):
+  - Mitred corners, the handle with its height, cut size and name of the glass or panel in each cell. Both the editor
+    and the PDF now say "Ichkaridan ko'rinish": left and right are as seen from the room.
+  - "O'lchamlar": Hammasi / Umumiy / Yo'q. The PDF takes it as `?dims=all|overall|none`; in a Loyiha it is the menu
+    next to "Chizma PDF".
+  - The mosquito net mark "M" moved to the upper right corner on the PDF, where the editor has it.
+  - Why: the sheet had no handles, glass had to be looked up by cell number, and nothing said which side it shows.
+- `docs/reference/profstroy-method.md`: how ProfStroy 4 lets a user draw and how it derives sizes, restated for
+  the konstruktor. Why: the next builder change is modelled on it.
+- fix(platform) — Live updates (`/ws/live/`) on Redis: the channel layer's read timeout is now 15 s (connect 5 s).
+  Why: redis-py 8's default 5 s read timeout equals channels_redis's 5 s blocking read, so an idle socket died
+  with `TimeoutError: Timeout reading from 127.0.0.1:6379` (thousands a day in production) and missed events
+  until the browser reconnected. Celery is not affected (kombu sets no read timeout, polls every 1 s).
+
 ## 2026-12-16
 - `add-drawing-sheet`:
   - Konstruktor draws sliding (razdvijnoy) openings: 2–8 panels from the centre, left or right, with a plan view; the

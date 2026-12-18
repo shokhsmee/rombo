@@ -28,6 +28,7 @@ export const CHAPTERS: GuideSection[] = [
           ],
         },
         points: [
+          "Menyudan ham kirish mumkin: Savdo → «Chizmalar». U yerda barcha Loyihalarning chizmalari bir ro'yxatda turadi; «Yangi chizma» mavjud Loyihani tanlash yoki shu yerning o'zida yangi Loyiha (nomi va mijoz) ochishni so'raydi, keyin konstruktor ochiladi.",
           "Konstruksiya qo'shilganda Loyihaning «Buyurtma turi» jadvali (m² va soni) chizmalardan o'zi to'ladi.",
           "«Xaridda» bosqichidan boshlab chizmalar qulflanadi — tugmalar ko'rinmaydi.",
         ],
@@ -77,8 +78,21 @@ export const CHAPTERS: GuideSection[] = [
           ],
         },
         points: [
-          "«Qo'shni kataklar bilan birlashtirish» — impostni olib tashlab, ikki katakni bittaga qaytaradi.",
+          "«Aniq o'lcham bilan…» — impostni chapdan yoki o'ngdan (tepadan yoki pastdan) kerakli masofaga qo'yadi, har necha mm da takrorlaydi yoki katakni teng qismlarga bo'ladi.",
+          "«Qo'shni katak bilan birlashtirish» — impostni olib tashlab, ikki katakni bittaga qaytaradi.",
           "Har katak kamida 150 mm bo'lishi kerak — juda kichik bo'lsa, tizim ogohlantiradi.",
+        ],
+      },
+      {
+        h: "Tabaqa: ruchka, to'r, shtulp",
+        text: "Tabaqali katakni bosing va «Tabaqa sozlamalari…» ni oching.",
+        points: [
+          "Ruchka balandligi — o'rtada yoki tabaqa pastidan necha mm; «Tashqariga ochiladi» va «Moskit to'r» ham shu yerda.",
+          "Katakni ikki marta bossangiz, luplar boshqa tomonga o'tadi.",
+          "Balkon eshigi (tepasi oyna, pasti panel): eshikni bosing, «Bo'lish» da «Tabaqa ichida» ni tanlab, qatorlarga bo'ling. Pastki katakka «Panel» qo'ying.",
+          "Ustunsiz ikki tabaqa: kataklar orasidagi impostni bosing va «Orasida» dan «Shtulp» ni tanlang.",
+          "Chizmadagi punktir chiziq — ichkariga, uzluksiz chiziq — tashqariga ochiladi. «M» — moskit to'r.",
+          "Sariq uchburchak — tabaqa furnitura ko'taradigan o'lchamdan chiqqan. Saqlash mumkin, lekin sex bilan kelishing. Chegaralar Profil tizimida yoziladi.",
         ],
       },
       {
@@ -96,19 +110,27 @@ export const CHAPTERS: GuideSection[] = [
         text: "«Chizma PDF» tugmasi Loyiha kartasida (barcha konstruksiyalar) va konstruktorda (bittasi, saqlangandan keyin) bor.",
         points: [
           "Birinchi varaq — o'lchamli chizmalar, mijoz, manzil, m², tizim, oyna va profil rangi.",
-          "Keyingi betlar — nechta xlist kerakligi, kesish ro'yxati, oyna o'lchamlari va boshqa materiallar. Narx yozilmaydi.",
+          "Katak ichida — oyna yoki panelning kesim o'lchami va nomi. Ruchka yonidagi son — tabaqa pastidan balandligi, mm.",
+          "Chizma — ichkaridan ko'rinish: «chap» va «o'ng» xona tomondan qaraganda.",
+          "Mijozga o'lchamsiz varaq kerak bo'lsa — Loyihada tugma yonidagi ⌄ dan tanlang. Konstruktorda PDF ekrandagi «O'lchamlar» tanlovi bilan chiqadi.",
+          "Keyingi betlar — nechta xlist kerakligi, kesish ro'yxati, oyna o'lchamlari, tabaqalar (ruchka, to'r) va boshqa materiallar. Narx yozilmaydi.",
           "Perfougol, rels, lift va etaj qatorlari bo'sh chiqadi — qo'lda to'ldiriladi.",
         ],
       },
       {
         h: "4-qadam: qismlar o'lchami (impost)",
-        text: "Kataklar orasidagi chiziq — impost. Uni bosing va qismlarning aniq o'lchamini yozing.",
+        text: "Eng tezi — chizmadagi o'lcham sonini bosib, yangisini yozish va Enter. Ko'k — o'zgarayotgan qism, sariq — moslashadigan qo'shnisi. Yoki kataklar orasidagi impostni bosing va o'lchamlarni o'ng tomonda yozing.",
+        points: [
+          "«Teng bo'lish» uch xil: «Oyna» — oynalar bir xil; «Yorug' joy» — profillar orasidagi ochiq joy bir xil; «O'q» — impost o'qlari orasi bir xil.",
+          "Qismlar o'q bo'yicha teng bo'lsa ham, oynalar teng chiqmaydi: chetdagi qismdan rom ko'proq joy oladi. Bir xil oyna kerak bo'lsa — «Oyna» ni bosing.",
+          "Tashqi eni va bo'yini ham chizmadagi sonni bosib o'zgartirish mumkin.",
+        ],
         shot: {
           img: "impost",
           caption: "Impost tanlangan",
           marks: [
             "Tanlangan impost — ko'k",
-            "Har ustun (yoki qator) o'lchami, mm: bittasini o'zgartirsangiz, qo'shnisi moslashadi. «Teng bo'lish» — barchasi teng",
+            "Har ustun (yoki qator) o'lchami, mm: bittasini o'zgartirsangiz, qo'shnisi moslashadi. Pastida «Teng bo'lish»",
           ],
         },
       },
@@ -169,6 +191,18 @@ export const CHAPTERS: GuideSection[] = [
         ],
       },
       {
+        h: "Profil qoldiqlari",
+        text: "Profil tizimida «Qoldiqlar» yoqilsa, Raskroy xlist oxiridagi qoldiqlarni «L -ka · 1240 mm × 3» ko'rinishida ko'rsatadi. Loyiha «Ishlab chiqarishda» bo'lgach menejer keraklilarini belgilab «Omborga olish» ni bosadi. Keyingi loyihalarning Raskroyida mos qoldiqlar taklif qilinadi.",
+        points: [
+          "Sozlamalar → Profil tizimlari → «Qoldiqlar»: yoqish va eng qisqa uzunlik (masalan 500 mm). O'chiq bo'lsa — hech narsa so'ralmaydi.",
+          "Nomi bo'sh qolsa, profil nomi yoziladi. Har bo'lak o'z kodini oladi (QL-00001).",
+          "Taklif: faqat shu loyihadagi biror detal sig'adigan qoldiqlar. Qisqasi ko'rsatilmaydi.",
+          "«Ishlatish» belgilansa, qoldiq shu loyihaga band bo'ladi va avval undan kesiladi — yangi xlist kamroq hisoblanadi. Hisob-kitobni qayta o'tkazing.",
+          "Chizma oynasida mos qoldiq bo'lsa, «Hisob» ustida eslatma chiqadi — tanlov Raskroyda.",
+          "Ombor → Profil qoldiqlari: barcha bo'laklar, qayerdan va qayerga ketgani; qo'lda qo'shish va hisobdan chiqarish.",
+        ],
+      },
+      {
         h: "Profil tizimi (sozlamalar)",
         text: "Konstruktor qanday hisoblashi profil tizimida yoziladi: profil enlari, zaxiralar, oyna ayirmalari va narx ro'yxatiga bog'lanish. Buni rahbar yoki texnolog bir marta sozlaydi: Sozlamalar → Profil tizimlari.",
         shot: {
@@ -189,6 +223,7 @@ export const CHAPTERS: GuideSection[] = [
       ["«Yangi konstruksiya» tugmasi yo'q.", "Loyiha «Xaridda» yoki undan keyingi bosqichda — chizmalar qulflangan. Yoki sizda konstruksiya yaratish ruxsati yo'q."],
       ["Narx «…» bo'lib turibdi yoki ba'zi detallar narxsiz.", "Profil tizimida bu material narx ro'yxatiga bog'lanmagan. Ogohlantirishda nomi yoziladi — Sozlamalar → Profil tizimlari da bog'lang."],
       ["Bir xil 10 ta deraza bor — 10 marta chizamanmi?", "Yo'q. Bitta chizing va «Soni» ga 10 yozing. Biroz farqli bo'lsa — «Nusxa» bilan ko'paytirib, o'lchamini o'zgartiring."],
+      ["Raskroyda qoldiqni omborga olish tugmasi yo'q.", "Loyiha hali «Ishlab chiqarishda» emas, yoki sizda «Profil qoldiqlari» yaratish ruxsati yo'q. Profil tizimida «Qoldiqlar» yoqilganini ham tekshiring."],
       ["Profil xlistdan uzun degan xato chiqdi.", "Konstruksiyaning bir tomoni 6,5 metrdan uzun — bitta profildan kesib bo'lmaydi. Konstruksiyani ikkiga bo'ling."],
     ],
     to: "/projects",

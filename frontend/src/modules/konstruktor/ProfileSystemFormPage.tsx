@@ -13,12 +13,13 @@ import { notifyError, notifyOk } from "@/lib/notify";
 import { pricingApi } from "@/modules/pricing/api";
 import { RefSelect } from "@/modules/references/RefSelect";
 
-import { PARAMS, systemsApi, useRoles, type ParamKey, type ProfileSystem, type RoleUnit } from "./api";
+import { LIMITS, PARAMS, systemsApi, useRoles, type LimitKey, type ParamKey, type ProfileSystem, type RoleUnit } from "./api";
 
 type ItemRow = { role: string; price_list_item: number | null; factor: string; round_up: boolean };
-type Values = Record<ParamKey, string> & {
+type Values = Record<ParamKey | LimitKey, string> & {
   name: string; price_list_id: number | null; product_type_id: number | null; bar_length_mm: string; kerf_mm: string;
   trim_mm: string; junk_pct: string; default_glass_id: number | null; needs_check: boolean; is_active: boolean; notes: string;
+  offcuts_enabled: boolean; offcut_min_mm: string;
   items: ItemRow[];
 };
 
@@ -26,7 +27,8 @@ const EMPTY: Values = {
   name: "", price_list_id: null, product_type_id: null, bar_length_mm: "6500", kerf_mm: "5", trim_mm: "0", junk_pct: "3",
   frame_width: "60", mullion_width: "80", sash_width: "76", weld_allowance: "3", mullion_allowance: "6", sash_overlap: "8",
   glass_deduction_fixed: "10", glass_deduction_sash: "10", bead_allowance: "0", slide_overlap: "0",
-  default_glass_id: null, needs_check: true, is_active: true, notes: "", items: [],
+  shtulp_gap: "0", shtulp_deduction: "0", sash_min_width: "0", sash_max_width: "0", sash_min_height: "0", sash_max_height: "0",
+  default_glass_id: null, needs_check: true, is_active: true, notes: "", offcuts_enabled: false, offcut_min_mm: "500", items: [],
 };
 
 const PARAM_INFO: Record<ParamKey, { label: string; hint: string }> = {
@@ -40,7 +42,14 @@ const PARAM_INFO: Record<ParamKey, { label: string; hint: string }> = {
   glass_deduction_sash: { label: "Oyna ayirmasi — tabaqada", hint: "Tabaqa ichki ochig'i − oyna" },
   bead_allowance: { label: "Shtapik zaxirasi", hint: "Shtapik kesimi = ochiq tomon + shu" },
   slide_overlap: { label: "Razdvijnoy ustamasi", hint: "Yonma-yon relslardagi ikki tabaqa bir-birini necha mm yopadi" },
+  shtulp_gap: { label: "Shtulp oralig'i", hint: "Shtulpda ikki tabaqaning tashqi chetlari orasidagi masofa" },
+  shtulp_deduction: { label: "Shtulp ayirmasi", hint: "Shtulp kesimi = tabaqa bo'yi − shu" },
 };
+const LIMIT_LABEL: Record<LimitKey, string> = {
+  sash_min_width: "Eni, kamida", sash_max_width: "Eni, ko'pi bilan", sash_min_height: "Bo'yi, kamida", sash_max_height: "Bo'yi, ko'pi bilan",
+};
+/** Every number of the workshop: sizes and allowances, then the sash limits. */
+const NUMBERS = [...PARAMS, ...LIMITS];
 
 const UNIT_LABEL: Record<RoleUnit, string> = { bars: "xlist (raskroy)", m: "m", m2: "m²", pcs: "dona" };
 
@@ -61,11 +70,12 @@ export function ProfileSystemFormPage() {
     initial: EMPTY,
     record: sys,
     toForm: (r) => ({
-      ...Object.fromEntries(PARAMS.map((k) => [k, String(Number(r[k]))])) as Record<ParamKey, string>,
+      ...Object.fromEntries(NUMBERS.map((k) => [k, String(Number(r[k]))])) as Record<ParamKey | LimitKey, string>,
       name: r.name, price_list_id: r.price_list_id, product_type_id: r.product_type_id,
       bar_length_mm: String(Number(r.bar_length_mm)), kerf_mm: String(Number(r.kerf_mm)), trim_mm: String(Number(r.trim_mm)),
       junk_pct: String(Number(r.junk_pct)), default_glass_id: r.default_glass_id, needs_check: r.needs_check,
       is_active: r.is_active, notes: r.notes,
+      offcuts_enabled: r.offcuts_enabled, offcut_min_mm: String(Number(r.offcut_min_mm)),
       items: r.items.map((i) => ({ role: i.role, price_list_item: i.price_list_item, factor: String(Number(i.factor)), round_up: i.round_up })),
     }),
     validate: {
@@ -85,8 +95,9 @@ export function ProfileSystemFormPage() {
     if (!form.check()) return;
     const num = (s: string) => String(toNum(s));
     const data = {
-      ...v, ...Object.fromEntries(PARAMS.map((k) => [k, num(v[k])])),
+      ...v, ...Object.fromEntries(NUMBERS.map((k) => [k, num(v[k])])),
       bar_length_mm: num(v.bar_length_mm), kerf_mm: num(v.kerf_mm), trim_mm: num(v.trim_mm), junk_pct: num(v.junk_pct),
+      offcut_min_mm: num(v.offcut_min_mm),
       items: v.items.map((r) => ({ ...r, factor: num(r.factor) })),
     };
     save.mutate({ id, data }, {
@@ -142,6 +153,15 @@ export function ProfileSystemFormPage() {
               <Row label="Chiqindi, %" error={form.errors.junk_pct}><Mm {...form.text("junk_pct")} unit="%" hint="Metrli mollarga (rezina) qo'shiladi" /></Row>
             </FieldGrid>
 
+            <FieldGrid title="Qoldiqlar">
+              <Row label="Omborga olish" error={form.errors.offcuts_enabled}>
+                <Toggle label={v.offcuts_enabled ? "Raskroyda so'raladi" : "O'chiq — qoldiqlar tashlanadi"} checked={v.offcuts_enabled} onChange={(x) => form.set("offcuts_enabled", x)} />
+              </Row>
+              {v.offcuts_enabled && (
+                <Row label="Qoldiq, kamida" error={form.errors.offcut_min_mm}><Mm {...form.text("offcut_min_mm")} hint="Bundan qisqasi so'ralmaydi" /></Row>
+              )}
+            </FieldGrid>
+
             <div className="grid gap-3">
               <p className="t-label border-b border-line pb-2">O'lchamlar va zaxiralar</p>
               <div className="grid gap-5 lg:grid-cols-[260px_minmax(0,1fr)]">
@@ -156,6 +176,20 @@ export function ProfileSystemFormPage() {
                     </label>
                   ))}
                 </div>
+              </div>
+            </div>
+
+            <div className="grid gap-3">
+              <p className="t-label border-b border-line pb-2">Tabaqa chegaralari</p>
+              <p className="text-xs text-muted">Furnitura ko'taradigan tabaqa o'lchami (tashqi). Chizmada undan chiqsa, ogohlantirish ko'rinadi, saqlash to'xtamaydi. 0 — chegara yo'q.</p>
+              <div className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+                {LIMITS.map((k) => (
+                  <label key={k} className="grid content-start gap-1 text-sm">
+                    <span className="font-medium">{LIMIT_LABEL[k]}</span>
+                    <Mm {...form.text(k)} />
+                    {form.errors[k] && <span className="text-xs font-medium text-bad">{form.errors[k]}</span>}
+                  </label>
+                ))}
               </div>
             </div>
 

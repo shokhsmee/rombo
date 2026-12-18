@@ -71,6 +71,8 @@ const ServiceRequestFormPage = lazy(() => import("@/modules/maintenance/RequestF
 const ServiceMastersListPage = lazy(() => import("@/modules/maintenance/MastersListPage").then((m) => ({ default: m.MastersListPage })));
 const ServiceMasterFormPage = lazy(() => import("@/modules/maintenance/MasterFormPage").then((m) => ({ default: m.MasterFormPage })));
 const ConstructionEditorPage = lazy(() => import("@/modules/konstruktor/ConstructionEditorPage").then((m) => ({ default: m.ConstructionEditorPage })));
+const DrawingsListPage = lazy(() => import("@/modules/konstruktor/DrawingsListPage").then((m) => ({ default: m.DrawingsListPage })));
+const OffcutsPage = lazy(() => import("@/modules/konstruktor/OffcutsPage").then((m) => ({ default: m.OffcutsPage })));
 const CutPlanPage = lazy(() => import("@/modules/konstruktor/CutPlanPage").then((m) => ({ default: m.CutPlanPage })));
 const GuidePage = lazy(() => import("@/modules/guide/GuidePage").then((m) => ({ default: m.GuidePage })));
 const SettingsHomePage = lazy(() => import("@/modules/settings/SettingsHomePage").then((m) => ({ default: m.SettingsHomePage })));
@@ -99,6 +101,7 @@ export function App() {
         <Route path="projects/:id" element={<RequirePage page="projects"><ProjectFormPage /></RequirePage>} />
         <Route path="projects/:id/calcs/:calcId" element={<RequirePage page="projects"><CalcPage /></RequirePage>} />
         <Route path="projects/:id/constructions/:cid" element={<RequirePage page="constructions"><Later><ConstructionEditorPage /></Later></RequirePage>} />
+        <Route path="drawings" element={<RequirePage page="constructions"><Later><DrawingsListPage /></Later></RequirePage>} />
         <Route path="projects/:id/cut-plan" element={<RequirePage page="constructions"><Later><CutPlanPage /></Later></RequirePage>} />
 
         <Route path="clients" element={<RequirePage page="clients"><ClientsListPage /></RequirePage>} />
@@ -129,6 +132,7 @@ export function App() {
         <Route path="inventory/products" element={<RequirePage page="products"><Later><ProductsListPage /></Later></RequirePage>} />
         <Route path="inventory/products/:id" element={<RequirePage page="products"><Later><ProductFormPage /></Later></RequirePage>} />
         <Route path="inventory/warehouses" element={<RequirePage page="warehouses"><Later><WarehousesPage /></Later></RequirePage>} />
+        <Route path="inventory/offcuts" element={<RequirePage page="offcuts"><Later><OffcutsPage /></Later></RequirePage>} />
         <Route path="mrp" element={<RequirePage page="mrp"><Later><MrpPage /></Later></RequirePage>} />
         <Route path="mrp/boms" element={<RequirePage page="bom"><Later><BomsListPage /></Later></RequirePage>} />
         <Route path="mrp/boms/:id" element={<RequirePage page="bom"><Later><BomFormPage /></Later></RequirePage>} />

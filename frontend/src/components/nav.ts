@@ -10,6 +10,7 @@ import {
   Building,
   Building2,
   ClipboardList,
+  DraftingCompass,
   Factory,
   FileSpreadsheet,
   FileText,
@@ -27,6 +28,7 @@ import {
   Package,
   PackageCheck,
   PhoneCall,
+  Recycle,
   Receipt,
   Send,
   ShieldCheck,
@@ -54,6 +56,7 @@ export const NAV: NavGroup[] = [
     icon: Handshake,
     items: [
       { page: "projects", label: "Loyihalar", to: "/projects", icon: FileText },
+      { page: "constructions", label: "Chizmalar", to: "/drawings", icon: DraftingCompass },
       { page: "clients", label: "Mijozlar", to: "/clients", icon: Building2 },
     ],
   },
@@ -101,6 +104,7 @@ export const NAV: NavGroup[] = [
       { page: "stock", label: "Qoldiqlar", to: "/inventory/stock", icon: Boxes },
       { page: "products", label: "Mahsulotlar", to: "/inventory/products", icon: Package },
       { page: "warehouses", label: "Omborlar", to: "/inventory/warehouses", icon: Warehouse },
+      { page: "offcuts", label: "Profil qoldiqlari", to: "/inventory/offcuts", icon: Recycle },
     ],
   },
   {

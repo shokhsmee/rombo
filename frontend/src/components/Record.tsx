@@ -28,8 +28,10 @@ export function RecordPage({ chatter, children }: { chatter?: { model: string; i
 }
 
 /** "← Loyihalar / LY-26-00004" … "3 / 12 ‹ ›" */
-export function RecordNav({ listTo, listLabel, crumb, navKey, id }: {
+export function RecordNav({ listTo, listLabel, crumb, navKey, id, name }: {
   listTo: string; listLabel: string; crumb: ReactNode; navKey: string; id?: number;
+  /** The record's name on the trail when `crumb` is not plain text (e.g. holds a link). */
+  name?: string;
 }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -37,7 +39,7 @@ export function RecordNav({ listTo, listLabel, crumb, navKey, id }: {
   const nav = id ? recordNav(navKey, id) : null;
   const btn = "press grid size-8 place-items-center rounded-md border border-line bg-surface text-muted hover:text-ink disabled:opacity-40";
   // the record names its breadcrumb ("LY-26-00007"); with a trail above, the list link would repeat it
-  const label = typeof crumb === "string" || typeof crumb === "number" ? String(crumb) : listLabel;
+  const label = name ?? (typeof crumb === "string" || typeof crumb === "number" ? String(crumb) : listLabel);
   useEffect(() => nameCurrent(pathname, label), [pathname, label]);
   const deep = trail.length > 1;
   // the pager swaps the last crumb instead of piling records onto the trail

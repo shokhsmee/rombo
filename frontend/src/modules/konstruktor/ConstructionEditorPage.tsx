@@ -1,10 +1,10 @@
 // Konstruksiya muharriri: pick a template, set the outer size, click a cell to split it or to choose its
 // filling and opening. The right column shows what the engine makes of it (pieces, glass, price) live.
 import {
-  AlertTriangle, Columns2, Copy, DoorOpen, FileDown, LayoutTemplate, Lock, Minus, Plus, Redo2, Rows2, Undo2, Ungroup,
+  AlertTriangle, Columns2, Copy, Eye, FileDown, LayoutTemplate, Lock, Minus, Plus, Redo2, Rows2, Ruler, Settings2, Undo2, Ungroup,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { useCan } from "@/auth/AuthProvider";
 import { ActionBar, DeleteButton, RecordNav, RecordPage, Sheet } from "@/components/Record";
@@ -16,12 +16,20 @@ import { pricingApi } from "@/modules/pricing/api";
 import { projectsApi } from "@/modules/projects/api";
 import { RefSelect } from "@/modules/references/RefSelect";
 
-import { constructionsApi, systemsApi, useDownloadDrawing, useDuplicate, useInvalidateProject, usePreview, type Preview } from "./api";
 import {
-  cellAt, defaultDesign, FILL_LABEL, hasSliding, isSplit, mergeParent, MIN_CELL, pathKey, resizeOuter, resizePart, SASH_LABEL,
-  spanOf, splitCell, TEMPLATES, updateCell, type Design, type Fill, type Hinge, type Leaf, type Path, type SashType, type Slide,
+  constructionsApi, systemsApi, useDownloadDrawing, useDuplicate, useEqualise, useInvalidateProject, usePreview,
+  type DimRows, type EqualiseBy, type LambriStrips, type Preview,
+} from "./api";
+import {
+  atShtulp, canShtulp, cellAt, defaultDesign, divideCell, evenSizes, FILL_LABEL, findCell, flipSash, hasSliding, isShtulp, isSplit,
+  LAMBRI_DEFAULT, LAMBRI_DIR_LABEL, LAMBRI_MAX, LAMBRI_MIN, layout, mainGlass, maxPart, mergeCell, mergeParent, MIN_CELL, mm, pathKey,
+  resizeOuter, resizePart, resizeSection, sashOwner, sectionAxis, sectionMax, setDivider, setSash, spanOf, TEMPLATES, updateCell, withFill,
+  withGlass, type Design, type Dim, type Divider, type Fill, type LambriDir, type Leaf, type Path, type Sash,
 } from "./design";
-import { ResultPanel } from "./ResultPanel";
+import { anchorOf, DimEditor, EqualiseButtons, type Anchor } from "./DimEditor";
+import { DivideDialog, WhereToDivide } from "./DivideDialog";
+import { lastCut, ResultPanel } from "./ResultPanel";
+import { SashDialog, SashSide, sashSummary, SashTypePicker } from "./SashDialog";
 import { DEFAULT_WIDTHS, WindowDrawing, type Widths } from "./WindowDrawing";
 
 type Sel = { path: Path; kind: "leaf" | "split" };
@@ -34,6 +42,9 @@ export function ConstructionEditorPage() {
   const projectId = Number(id);
   const isNew = cid === "new";
   const navigate = useNavigate();
+  // opened from the Chizmalar menu: "back", save and delete keep returning there (add-drawings-menu)
+  const fromDrawings = (useLocation().state as { from?: string } | null)?.from === "drawings";
+  const keep = fromDrawings ? { state: { from: "drawings" } } : {};
   const can = useCan("constructions");
   const project = projectsApi.useDetail(projectId);
   const detail = constructionsApi.useDetail(isNew ? undefined : cid);
@@ -49,10 +60,16 @@ export function ConstructionEditorPage() {
   const [design, setDesignRaw] = useState<Design>(defaultDesign);
   const [meta, setMeta] = useState<Meta>({ name: "", system_id: null, product_type_id: null, count: 1, notes: "" });
   const [clean, setClean] = useState<string>("");
-  const [sel, setSel] = useState<Sel | null>({ path: [1], kind: "leaf" });
+  const [picked, setSel] = useState<Sel | null>({ path: [1], kind: "leaf" });
   const [past, setPast] = useState<Design[]>([]);
   const [future, setFuture] = useState<Design[]>([]);
   const [templates, setTemplates] = useState(isNew);
+  const [dividing, setDivide] = useState<{ path: Path; inSash: boolean } | null>(null); // the cell the divide dialog is open for
+  const [sashOpen, setSashOpen] = useState<Path | null>(null); // the cell whose sash the dialog is open for
+  const [dimOpen, setDimEdit] = useState<{ dim: Dim; anchor: Anchor } | null>(null); // the number being typed over
+  const closeDim = useCallback(() => setDimEdit(null), []);
+  const [dims, setDims] = useState<DimRows>("all");
+  const frame = useRef<HTMLDivElement>(null);
 
   // load the record (or defaults for a new one) once
   useEffect(() => {
@@ -64,28 +81,46 @@ export function ConstructionEditorPage() {
       setSel(null);
     }
   }, [c]);
+  // a new one starts where the Loyiha's last drawing left off: its system, glass and product type
+  const last = constructionsApi.useList({ project: projectId, sort: "-updated_at", size: 1 }, { enabled: isNew });
+  const [start, setStart] = useState<{ code: string; system_id: number; glass: number | null } | null>(null);
+  const seeded = useRef(false);
   useEffect(() => {
-    if (isNew && !meta.system_id && systems.data?.items.length) {
-      setMeta((m) => ({ ...m, system_id: systems.data!.items[0].id }));
+    const list = systems.data?.items;
+    if (!isNew || seeded.current || !list?.length || last.isFetching) return;
+    seeded.current = true;
+    const prev = last.data?.items[0];
+    const sys = list.find((s) => s.id === prev?.system_id); // missing when that system is no longer active
+    if (!prev || !sys) {
+      setMeta((m) => ({ ...m, system_id: list[0].id }));
+      return;
     }
-  }, [isNew, systems.data, meta.system_id]);
+    const glass = mainGlass(prev.design);
+    setStart({ code: prev.code, system_id: sys.id, glass });
+    // the system's own type is left empty, so it follows when another system is chosen
+    setMeta((m) => ({ ...m, system_id: sys.id, product_type_id: prev.product_type_id === sys.product_type?.id ? null : prev.product_type_id }));
+    setDesignRaw((d) => withGlass(d, glass));
+  }, [isNew, systems.data, last.data, last.isFetching]);
 
   const system = systemsApi.useDetail(meta.system_id ?? undefined).data;
   const priceList = pricingApi.useDetail(system?.price_list_id).data;
+  const glassNames = useMemo(() => new Map(priceList?.items.map((i) => [i.id, i.name])), [priceList]);
   const glassItems = (priceList?.items ?? []).filter((i) => i.is_active && /^(м2|m2|м кв|м²)$/i.test(i.unit.trim()) && /стекл|oyna|steklo/i.test(i.name));
   const widths: Widths = system
-    ? { frame: Number(system.frame_width), mullion: Number(system.mullion_width), sash: Number(system.sash_width), overlap: Number(system.sash_overlap) }
+    ? { frame: Number(system.frame_width), mullion: Number(system.mullion_width), sash: Number(system.sash_width), overlap: Number(system.sash_overlap),
+      shtulp: Number(system.shtulp_gap) }
     : DEFAULT_WIDTHS;
 
+  const current = useRef(design);
+  current.current = design;
   const setDesign = useCallback((next: Design | ((d: Design) => Design)) => {
-    setDesignRaw((cur) => {
-      const d = typeof next === "function" ? next(cur) : next;
-      if (JSON.stringify(d) !== JSON.stringify(cur)) {
-        setPast((ps) => [...ps.slice(-49), cur]);
-        setFuture([]);
-      }
-      return d;
-    });
+    const cur = current.current;
+    const d = typeof next === "function" ? next(cur) : next;
+    if (JSON.stringify(d) === JSON.stringify(cur)) return;
+    current.current = d;
+    setPast((ps) => [...ps.slice(-49), cur]);
+    setFuture([]);
+    setDesignRaw(d);
   }, []);
   const undo = () => past.length && (setFuture((f) => [design, ...f]), setDesignRaw(past[past.length - 1]), setPast((ps) => ps.slice(0, -1)));
   const redo = () => future.length && (setPast((ps) => [...ps, design]), setDesignRaw(future[0]), setFuture((f) => f.slice(1)));
@@ -97,6 +132,7 @@ export function ConstructionEditorPage() {
   // live engine preview (debounced)
   const preview = usePreview();
   const [result, setResult] = useState<Preview | null>(null);
+  const [resultOf, setResultOf] = useState<{ design: Design; system: number } | null>(null); // what it was calculated from
   const [error, setError] = useState<{ message: string; path: string | null } | null>(null);
   const seq = useRef(0);
   useEffect(() => {
@@ -104,7 +140,7 @@ export function ConstructionEditorPage() {
     const n = ++seq.current;
     const t = window.setTimeout(() => {
       preview.mutate({ system_id: meta.system_id!, design, count: meta.count || 1 }, {
-        onSuccess: (r) => { if (n === seq.current) { setResult(r); setError(null); } },
+        onSuccess: (r) => { if (n === seq.current) { setResult(r); setResultOf({ design, system: meta.system_id! }); setError(null); } },
         onError: (e) => {
           if (n !== seq.current) return;
           const err = apiError(e);
@@ -114,6 +150,33 @@ export function ConstructionEditorPage() {
     }, 280);
     return () => window.clearTimeout(t);
   }, [design, meta.system_id, meta.count]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Equal parts in one or several splits: one undo step, dropped when the drawing changed meanwhile. */
+  const equalise = useEqualise();
+  const makeEqual = async (paths: Path[], by: EqualiseBy) => {
+    if (!meta.system_id) return;
+    const before = current.current;
+    try {
+      let d = before;
+      for (const path of paths) d = await equalise.mutateAsync({ system_id: meta.system_id, design: d, path: pathKey(path), by });
+      if (current.current !== before) return;
+      if (JSON.stringify(d) === JSON.stringify(before)) notifyOk("Qismlar allaqachon teng");
+      setDesign(d);
+      closeDim();
+    } catch (e) {
+      notifyError(e);
+    }
+  };
+
+  /** Glass belongs to a price list: with a system of another list the cells go back to the system's own glass. */
+  const pickSystem = (id: number | null) => {
+    const listOf = (sid: number | null) => systems.data?.items.find((s) => s.id === sid)?.price_list.id;
+    if (listOf(id) !== (listOf(meta.system_id) ?? system?.price_list_id)) {
+      setDesign((d) => withGlass(d, null));
+      setStart(null);
+    }
+    setMeta({ ...meta, system_id: id });
+  };
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -134,7 +197,7 @@ export function ConstructionEditorPage() {
         notifyOk("Konstruksiya saqlandi");
         invalidate();
         setClean(JSON.stringify([saved.design, { name: saved.name, system_id: saved.system_id, product_type_id: saved.product_type_id, count: saved.count, notes: saved.notes }]));
-        if (isNew) navigate(`/projects/${projectId}/constructions/${saved.id}`, { replace: true });
+        if (isNew) navigate(`/projects/${projectId}/constructions/${saved.id}`, { replace: true, ...keep });
       },
       onError: (e) => {
         const err = apiError(e);
@@ -144,15 +207,45 @@ export function ConstructionEditorPage() {
     });
   };
 
+  const divideInto = (path: Path, dir: "v" | "h", sizes: number[], inSash: boolean) => {
+    const r = divideCell(design, path, dir, sizes, inSash);
+    setDesign(r.design);
+    setSel({ path: r.path, kind: "leaf" });
+  };
+
+  /** Double click: the sash the cell belongs to opens the other way. */
+  const flip = (path: Path) => {
+    const at = sashOwner(design.root, path);
+    const next = at && flipSash(design, at);
+    if (next) setDesign(next);
+    else if (at && atShtulp(design.root, at)) notifyError({ response: { data: { error: { message: "Shtulp bor: luplar tashqi tomonda qoladi" } } } });
+  };
+
   if (!p || (!isNew && !c)) return null;
+  // undo can take away the cell that is selected or being edited: then nothing is
+  const isAt = (path: Path, kind: "leaf" | "split", part = 0) => {
+    const cell = findCell(design.root, path);
+    return !!cell && (isSplit(cell) ? kind === "split" && part < cell.cells.length : kind === "leaf");
+  };
+  const sel = picked && isAt(picked.path, picked.kind) ? picked : null;
+  const divide = dividing && isAt(dividing.path, "leaf") ? dividing : null;
+  const sashPath = sashOpen && findCell(design.root, sashOpen) ? sashOpen : null;
+  const dim = dimOpen?.dim;
+  const dimEdit = dim && (dim.kind === "outer" || dim.paths.every((path) => isAt(path, "split", dim.index))) ? dimOpen : null;
   const leaf = sel?.kind === "leaf" ? (cellAt(design.root, sel.path) as Leaf) : null;
   const selKey = sel ? pathKey(sel.path) : null;
+  const owner = leaf ? sashOwner(design.root, sel!.path) : null; // the cell that holds its sash
+  const warnings = error ? [] : result?.result.warnings ?? [];
+  // the sizes printed in the cells: none rather than those of the drawing before this edit
+  const sizes = resultOf?.design === design && resultOf.system === meta.system_id ? result?.result : undefined;
+  const sashHeight = (path: Path) => result?.result.cells.find((x) => `${x.path}.`.startsWith(`${pathKey(path)}.`))?.sash_size?.[1];
   const currency = Object.keys(result?.totals ?? {})[0] ?? system?.price_list.currency ?? "USD";
   const total = result ? Number(result.totals[currency] ?? 0) : 0;
 
   return (
     <RecordPage chatter={c ? { model: "konstruktor.construction", id: c.id } : null}>
-      <RecordNav listTo="/projects" listLabel="Loyihalar" navKey="construction" crumb={
+      <RecordNav listTo={fromDrawings ? "/drawings" : "/projects"} listLabel={fromDrawings ? "Chizmalar" : "Loyihalar"} navKey="construction"
+        name={c ? c.code : "Yangi chizma"} crumb={
         <><Link to={`/projects/${projectId}`} className="hover:underline">{p.code}</Link> / {c ? `${c.code} ${c.name}` : "Yangi konstruksiya"}</>} />
 
       <ActionBar right={
@@ -173,19 +266,20 @@ export function ConstructionEditorPage() {
           </>
         )}
         {c && !dirty && (
-          <Button variant="ghost" busy={pdf.isPending} onClick={() => pdf.mutate(c.id, { onError: notifyError })}>
+          <Button variant="ghost" busy={pdf.isPending} title="O'lcham qatorlari chizmadagi tanlov bo'yicha"
+            onClick={() => pdf.mutate({ construction: c.id, dims }, { onError: notifyError })}>
             <FileDown className="size-4" strokeWidth={1.75} /> Chizma PDF
           </Button>
         )}
         {c && !dirty && can.create && !locked && (
           <Button variant="ghost" busy={duplicate.isPending} onClick={() => duplicate.mutate(c.id, {
-            onSuccess: (d) => { notifyOk(`Nusxa: ${d.code}`); navigate(`/projects/${projectId}/constructions/${d.id}`); }, onError: notifyError })}>
+            onSuccess: (d) => { notifyOk(`Nusxa: ${d.code}`); navigate(`/projects/${projectId}/constructions/${d.id}`, keep); }, onError: notifyError })}>
             <Copy className="size-4" strokeWidth={1.75} /> Nusxa
           </Button>
         )}
         {c && !dirty && can.delete && !locked && (
           <DeleteButton busy={remove.isPending} text="Konstruksiya o'chiriladi, Loyiha buyumlari qayta hisoblanadi."
-            onConfirm={() => remove.mutate(c.id, { onSuccess: () => { invalidate(); navigate(`/projects/${projectId}`); }, onError: notifyError })} />
+            onConfirm={() => remove.mutate(c.id, { onSuccess: () => { invalidate(); navigate(fromDrawings ? "/drawings" : `/projects/${projectId}`); }, onError: notifyError })} />
         )}
       </ActionBar>
 
@@ -212,27 +306,51 @@ export function ConstructionEditorPage() {
         <Sheet>
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Eni, mm" className="w-28">
-              <MmInput value={design.w} disabled={!editable} onCommit={(w) => setDesign((d) => resizeOuter(d, w, d.h))} />
+              <MmInput whole value={design.w} disabled={!editable} onCommit={(w) => setDesign((d) => resizeOuter(d, w, d.h))} />
             </Field>
             <Field label="Bo'yi, mm" className="w-28">
-              <MmInput value={design.h} disabled={!editable} onCommit={(h) => setDesign((d) => resizeOuter(d, d.w, h))} />
+              <MmInput whole value={design.h} disabled={!editable} onCommit={(h) => setDesign((d) => resizeOuter(d, d.w, h))} />
             </Field>
             <Field label="Soni" className="w-32">
               <Stepper value={meta.count} disabled={!editable} onChange={(count) => setMeta({ ...meta, count })} />
             </Field>
-            <p className="ml-auto max-w-xs text-xs text-muted">Katakni bosing — bo'ling, oyna yoki tabaqa tanlang. Impostni bosing — qismlar o'lchamini o'zgartiring.</p>
+            <p className="ml-auto max-w-xs text-xs text-muted">Katakni bosing — bo'ling, oyna yoki tabaqa tanlang. O'lcham sonini bosing — yangisini yozing yoki teng bo'ling.</p>
           </div>
 
-          <div className="grid place-items-center rounded-xl border border-line bg-ground/60 p-3" onClick={() => setSel(null)}>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="flex items-center gap-1.5 text-muted"><Eye className="size-4" strokeWidth={1.75} /> Ichkaridan ko'rinish</span>
+            <div className="flex items-center gap-2">
+              <span className="text-muted">O'lchamlar</span>
+              <Segmented size="sm" value={dims} onChange={(v) => { setDims(v); closeDim(); }}
+                options={[{ value: "all", label: "Hammasi" }, { value: "overall", label: "Umumiy" }, { value: "none", label: "Yo'q" }]} />
+            </div>
+          </div>
+
+          <div ref={frame} className="relative grid place-items-center rounded-xl border border-line bg-ground/60 p-3" onClick={() => setSel(null)}>
             <WindowDrawing design={design} widths={widths} selected={selKey} errorPath={error?.path ?? null}
-              cells={result?.result.cells} className="h-[min(62vh,640px)] w-full"
-              onSelect={(path, kind) => setSel({ path, kind })} />
+              warnings={warnings} onFlip={editable ? flip : undefined} result={sizes} glassNames={glassNames} dims={dims} className="h-[min(62vh,640px)] w-full"
+              onSelect={(path, kind) => setSel({ path, kind })} editing={dimEdit?.dim}
+              onDim={editable ? (dim, at) => setDimEdit({ dim, anchor: anchorOf(at, frame.current!.getBoundingClientRect()) }) : undefined} />
+            {dimEdit && (
+              <DimEditor key={JSON.stringify(dimEdit.dim)} design={design} dim={dimEdit.dim} anchor={dimEdit.anchor} busy={equalise.isPending}
+                onApply={setDesign} onClose={closeDim}
+                onEqualise={(by) => { if (dimEdit.dim.kind === "part") void makeEqual(dimEdit.dim.paths, by); }} />
+            )}
           </div>
 
           {error && (
             <p className="flex items-center gap-2 rounded-lg border border-bad/20 bg-bad-soft px-3 py-2 text-sm font-medium text-bad">
               <AlertTriangle className="size-4 shrink-0" strokeWidth={1.75} /> {error.message}
             </p>
+          )}
+          {warnings.length > 0 && (
+            <ul className="grid gap-1 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
+              {warnings.map((w) => (
+                <li key={`${w.path}:${w.code}`} className="flex items-start gap-2">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" strokeWidth={1.75} /> {w.text}
+                </li>
+              ))}
+            </ul>
           )}
         </Sheet>
 
@@ -241,24 +359,29 @@ export function ConstructionEditorPage() {
             {!sel && <p className="text-sm text-muted">Chizmadagi katakni yoki impostni bosing.</p>}
             {sel?.kind === "split" && (
               <SplitInspector design={design} path={sel.path} disabled={!editable} onChange={setDesign}
+                equalising={equalise.isPending} onEqualise={(by) => void makeEqual([sel.path], by)} unchecked={!!system?.needs_check}
                 onMerge={() => { const r = mergeParent(design, [...sel.path, 0]); setDesign(r.design); setSel({ path: r.path, kind: "leaf" }); }} />
             )}
             {sel?.kind === "leaf" && leaf && (
-              <LeafInspector design={design} path={sel.path} leaf={leaf} disabled={!editable} glassItems={glassItems}
-                defaultGlass={system?.default_glass_id ?? null}
+              <LeafInspector key={pathKey(sel.path)} design={design} path={sel.path} leaf={leaf} owner={owner} disabled={!editable}
+                glassItems={glassItems} defaultGlass={system?.default_glass_id ?? null}
+                onSash={(s) => setDesign((d) => setSash(d, owner ?? sel.path, s))} onSashMore={() => setSashOpen(owner ?? sel.path)}
                 onChange={(fn) => setDesign((d) => updateCell(d, sel.path, (cell) => fn(cell as Leaf)))}
-                onSplit={(dir, n) => { setDesign((d) => splitCell(d, sel.path, dir, n)); setSel({ path: [...sel.path, 0], kind: "leaf" }); }}
-                onMerge={sel.path.length ? () => { const r = mergeParent(design, sel.path); setDesign(r.design); setSel({ path: r.path, kind: "leaf" }); } : undefined} />
+                onResize={(dir, v, from) => setDesign((d) => resizeSection(d, sel.path, dir, v, from))}
+                strips={sizes?.fills.find((f) => f.cell === leafNumber(design, sel.path))?.lambri}
+                onSplit={(dir, n, inSash) => { const s = spanOf(design, sel.path); divideInto(sel.path, dir, evenSizes(dir === "v" ? s.w : s.h, n), inSash); }}
+                onDivide={(inSash) => setDivide({ path: sel.path, inSash })}
+                onMerge={sel.path.length ? () => { const r = mergeCell(design, sel.path); setDesign(r.design); setSel({ path: r.path, kind: "leaf" }); } : undefined} />
             )}
           </Panel>
 
-          <ResultPanel preview={result} busy={preview.isPending} currency={currency} />
+          <ResultPanel preview={result} busy={preview.isPending} currency={currency} projectId={projectId} />
 
           <Panel title="Konstruksiya">
             <fieldset disabled={!editable} className="grid gap-3">
               <Field label="Nomi"><Input placeholder="Mehmonxona derazasi" value={meta.name} onChange={(e) => setMeta({ ...meta, name: e.target.value })} /></Field>
-              <Field label="Profil tizimi" required>
-                <Select value={meta.system_id ?? ""} onChange={(e) => setMeta({ ...meta, system_id: Number(e.target.value) || null })}>
+              <Field label="Profil tizimi" required hint={isNew && start && start.system_id === meta.system_id ? `${start.code} dagidek` : undefined}>
+                <Select value={meta.system_id ?? ""} onChange={(e) => pickSystem(Number(e.target.value) || null)}>
                   {(systems.data?.items ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </Select>
               </Field>
@@ -271,10 +394,20 @@ export function ConstructionEditorPage() {
         </div>
       </div>
 
+      {divide && editable && (
+        <DivideDialog design={design} path={divide.path} widths={widths} sash={cellAt(design.root, divide.path).sash} inSash={divide.inSash}
+          onClose={() => setDivide(null)}
+          onDivide={(dir, sizes, inSash) => { divideInto(divide.path, dir, sizes, inSash); setDivide(null); }} />
+      )}
+      {sashPath && editable && (
+        <SashDialog design={design} path={sashPath} widths={widths} sashHeight={sashHeight(sashPath)} onClose={() => setSashOpen(null)}
+          onApply={(s) => { setDesign((d) => setSash(d, sashPath, s)); setSashOpen(null); }} />
+      )}
+
       <Dialog open={templates && editable} onClose={() => setTemplates(false)} title="Shablon tanlang" width="max-w-3xl">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {TEMPLATES.map((t) => (
-            <button key={t.key} type="button" onClick={() => { setDesign(structuredClone(t.design)); setSel(null); setTemplates(false); }}
+            <button key={t.key} type="button" onClick={() => { setDesign(withGlass(structuredClone(t.design), start?.glass ?? null)); setSel(null); setTemplates(false); }}
               className="press grid gap-2 rounded-xl border border-line bg-surface p-3 text-left hover:border-accent">
               <WindowDrawing design={t.design} compact className="h-28 w-full" />
               <span className="text-sm font-medium">{t.label}</span>
@@ -308,11 +441,18 @@ export function Panel({ title, children, right }: { title: ReactNode; children: 
 }
 
 /** A mm input that applies on blur / Enter, so typing "1" on the way to "1200" doesn't resize the frame. */
-function MmInput({ value, onCommit, disabled, min = 300, max = 6000 }: { value: number; onCommit: (v: number) => void; disabled?: boolean; min?: number; max?: number }) {
+function MmInput({ value, onCommit, disabled, min = 300, max = 6000, whole }: {
+  value: number; onCommit: (v: number) => void; disabled?: boolean; min?: number; max?: number; whole?: boolean;
+}) {
+  const round = whole ? Math.round : mm;
   const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(Math.round(value))), [value]);
+  useEffect(() => setText(String(mm(value))), [value]);
   const bad = !(toNum(text) >= min && toNum(text) <= max);
-  const commit = () => { if (!bad && Math.round(toNum(text)) !== Math.round(value)) onCommit(Math.round(toNum(text))); };
+  const commit = () => {
+    if (bad) return;
+    const v = round(toNum(text));
+    if (v !== mm(value)) onCommit(v); else setText(String(v));
+  };
   return (
     <Input inputMode="numeric" className="text-right tabular" value={text} disabled={disabled} error={bad ? `${min}–${max}` : undefined}
       onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()}
@@ -331,78 +471,54 @@ function Stepper({ value, onChange, disabled }: { value: number; onChange: (v: n
   );
 }
 
-const SASH_OPTIONS: { value: SashType | "fixed"; label: string }[] = [
-  { value: "fixed", label: "Qo'zg'almas" },
-  { value: "turn", label: SASH_LABEL.turn },
-  { value: "tilt_turn", label: SASH_LABEL.tilt_turn },
-  { value: "tilt", label: SASH_LABEL.tilt },
-  { value: "door", label: SASH_LABEL.door },
-  { value: "sliding", label: SASH_LABEL.sliding },
-];
-
-function LeafInspector({ design, path, leaf, disabled, glassItems, defaultGlass, onChange, onSplit, onMerge }: {
-  design: Design; path: Path; leaf: Leaf; disabled: boolean; glassItems: { id?: number; name: string; price: string }[];
-  defaultGlass: number | null; onChange: (fn: (l: Leaf) => Leaf) => void; onSplit: (dir: "v" | "h", n: number) => void; onMerge?: () => void;
+/** `owner` = the cell that holds the sash this one belongs to: itself, or the divided sash around it. */
+function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaultGlass, onSash, onSashMore, onChange, onResize, strips, onSplit, onDivide, onMerge }: {
+  design: Design; path: Path; leaf: Leaf; owner: Path | null; disabled: boolean; glassItems: { id?: number; name: string; price: string }[];
+  defaultGlass: number | null; onSash: (s: Sash | null) => void; onSashMore: () => void; onChange: (fn: (l: Leaf) => Leaf) => void;
+  onResize: (dir: "v" | "h", size: number, from: Side) => void; strips?: LambriStrips;
+  onSplit: (dir: "v" | "h", n: number, inSash: boolean) => void; onDivide: (inSash: boolean) => void; onMerge?: () => void;
 }) {
   const { w, h } = spanOf(design, path);
   const [parts, setParts] = useState(2);
   const fill = leaf.fill ?? "glass";
-  const sashType = leaf.sash?.type ?? "fixed";
+  const sash = owner ? cellAt(design.root, owner).sash ?? null : null;
+  const inside = !!owner && owner.length < path.length; // a part of a divided sash
+  // a post in the frame or a crossbar in the sash: a door gets crossbars, a window is divided into columns
+  const [where, setWhere] = useState<boolean | null>(null);
+  const canInSash = !!leaf.sash && leaf.sash.type !== "sliding";
+  const inSash = canInSash && (where ?? leaf.sash?.type === "door");
   const canV = w / parts >= MIN_CELL, canH = h / parts >= MIN_CELL;
   return (
     <fieldset disabled={disabled} className="grid gap-4">
-      <p className="text-xs text-muted tabular">Katak o'lchami: {Math.round(w)} × {Math.round(h)} mm</p>
+      <div className="grid gap-1.5">
+        <span className="text-sm font-medium">Katak o'lchami, mm</span>
+        <div className="grid grid-cols-2 gap-3">
+          <SectionSize design={design} path={path} dir="v" disabled={disabled} onCommit={(v, from) => onResize("v", v, from)} />
+          <SectionSize design={design} path={path} dir="h" disabled={disabled} onCommit={(v, from) => onResize("h", v, from)} />
+        </div>
+      </div>
 
       <div className="grid gap-1.5">
-        <span className="text-sm font-medium">Ochilishi</span>
-        <div className="grid grid-cols-3 gap-1.5">
-          {SASH_OPTIONS.map((o) => (
-            <button key={o.value} type="button" title={o.label}
-              onClick={() => onChange((l) => (o.value === "fixed" ? { ...l, sash: null }
-                : o.value === "sliding" ? { ...l, sash: l.sash?.type === "sliding" ? l.sash : { type: "sliding", panels: 2, slide: "left" } }
-                : { ...l, sash: { type: o.value as SashType, hinge: o.value === "tilt" ? "bottom" : (l.sash?.hinge === "right" ? "right" : "left") } }))}
-              className={`press grid place-items-center gap-1 rounded-lg border p-1.5 text-2xs ${sashType === o.value ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-muted hover:border-line-strong"}`}>
-              <SashIcon type={o.value} />
-              <span className="leading-tight">{o.label}</span>
+        <span className="text-sm font-medium">{inside ? "Ochilishi — butun tabaqa" : "Ochilishi"}</span>
+        <SashTypePicker sash={sash} onChange={onSash} divided={inside} />
+        {sash && owner && (
+          <div className="grid gap-2 pt-1">
+            <SashSide sash={sash} onChange={onSash} width={spanOf(design, owner).w} shtulp={atShtulp(design.root, owner)} />
+            <button type="button" onClick={onSashMore}
+              className="press flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-left text-sm hover:border-line-strong disabled:opacity-50">
+              <Settings2 className="size-4 shrink-0 text-muted" strokeWidth={1.75} />
+              <span className="grid leading-tight">
+                <span className="font-medium">Tabaqa sozlamalari…</span>
+                <span className="text-xs text-muted">{sashSummary(sash) || "moskit to'r yo'q"}</span>
+              </span>
             </button>
-          ))}
-        </div>
-        {leaf.sash?.type === "tilt" && (
-          <div className="flex items-center gap-2 pt-1 text-sm">
-            <span className="text-muted">Lup tomoni</span>
-            <Segmented size="sm" value={leaf.sash.hinge === "top" ? "top" : "bottom"} onChange={(hinge: Hinge) => onChange((l) => ({ ...l, sash: { ...l.sash!, hinge } }))}
-              options={[{ value: "bottom", label: "Pastda" }, { value: "top", label: "Tepada" }]} />
-          </div>
-        )}
-        {leaf.sash?.type === "sliding" && (
-          <div className="grid gap-2 pt-1 text-sm">
-            <div className="flex items-center gap-2">
-              <span className="w-24 text-muted">Tabaqalar</span>
-              <Segmented size="sm" value={String(leaf.sash.panels ?? 2)}
-                onChange={(v) => onChange((l) => ({ ...l, sash: slidingSash(Number(v), l.sash?.slide ?? "center") }))}
-                options={[2, 3, 4, 5, 6, 7, 8].filter((n) => n === leaf.sash?.panels || w / n >= MIN_CELL).map((n) => ({ value: String(n), label: String(n) }))} />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="w-24 text-muted">Ochilishi</span>
-              <Segmented size="sm" value={leaf.sash.slide ?? "center"}
-                onChange={(slide: Slide) => onChange((l) => ({ ...l, sash: slidingSash(l.sash?.panels ?? 2, slide) }))}
-                options={[{ value: "left", label: "Chapga" }, ...((leaf.sash.panels ?? 2) % 2 === 0 ? [{ value: "center" as const, label: "Markazdan" }] : []), { value: "right", label: "O'ngga" }]} />
-            </div>
-            <p className="text-xs text-muted tabular">Har tabaqa {Number((w / (leaf.sash.panels ?? 2)).toFixed(2))} mm, orasida impost yo'q.</p>
-          </div>
-        )}
-        {leaf.sash && leaf.sash.type !== "tilt" && leaf.sash.type !== "sliding" && (
-          <div className="flex items-center gap-2 pt-1 text-sm">
-            <span className="text-muted">Lup tomoni</span>
-            <Segmented size="sm" value={leaf.sash.hinge === "right" ? "right" : "left"} onChange={(hinge: Hinge) => onChange((l) => ({ ...l, sash: { ...l.sash!, hinge } }))}
-              options={[{ value: "left", label: "Chap" }, { value: "right", label: "O'ng" }]} />
           </div>
         )}
       </div>
 
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">To'ldirish</span>
-        <Segmented value={fill} onChange={(f: Fill) => onChange((l) => ({ ...l, fill: f }))}
+        <Segmented value={fill} onChange={(f: Fill) => onChange((l) => withFill(l, f, lastLambri(design)))}
           options={(Object.keys(FILL_LABEL) as Fill[]).map((f) => ({ value: f, label: FILL_LABEL[f] }))} />
         {fill === "glass" && (
           <Select value={leaf.glass ?? ""} onChange={(e) => onChange((l) => ({ ...l, glass: Number(e.target.value) || null }))}>
@@ -410,26 +526,95 @@ function LeafInspector({ design, path, leaf, disabled, glassItems, defaultGlass,
             {glassItems.map((g) => <option key={g.id} value={g.id}>{g.name} · {Number(g.price)}</option>)}
           </Select>
         )}
+        {fill === "lambri" && (
+          <LambriFields lambri={leaf.lambri ?? LAMBRI_DEFAULT} strips={strips} disabled={disabled}
+            onChange={(lambri) => onChange((l) => ({ ...l, lambri }))} />
+        )}
       </div>
 
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">Bo'lish</span>
+        {canInSash && <WhereToDivide size="sm" value={inSash} onChange={setWhere} />}
         <div className="flex items-center gap-2">
           <Segmented size="sm" value={String(parts) as "2" | "3" | "4"} onChange={(v) => setParts(Number(v))}
             options={[{ value: "2", label: "2" }, { value: "3", label: "3" }, { value: "4", label: "4" }]} />
-          <Button size="sm" variant="ghost" disabled={!canV} onClick={() => onSplit("v", parts)} title="Vertikal impost"><Columns2 className="size-4" strokeWidth={1.75} /> Ustunlarga</Button>
-          <Button size="sm" variant="ghost" disabled={!canH} onClick={() => onSplit("h", parts)} title="Gorizontal impost"><Rows2 className="size-4" strokeWidth={1.75} /> Qatorlarga</Button>
+          <Button size="sm" variant="ghost" disabled={!canV} onClick={() => onSplit("v", parts, inSash)} title="Vertikal impost"><Columns2 className="size-4" strokeWidth={1.75} /> Ustunlarga</Button>
+          <Button size="sm" variant="ghost" disabled={!canH} onClick={() => onSplit("h", parts, inSash)} title="Gorizontal impost"><Rows2 className="size-4" strokeWidth={1.75} /> Qatorlarga</Button>
         </div>
+        <Button size="sm" variant="ghost" className="justify-self-start" disabled={w < 2 * MIN_CELL && h < 2 * MIN_CELL} onClick={() => onDivide(inSash)}>
+          <Ruler className="size-4" strokeWidth={1.75} /> Aniq o'lcham bilan…
+        </Button>
         {onMerge && (
-          <Button size="sm" variant="quiet" className="justify-start" onClick={onMerge}><Ungroup className="size-4" strokeWidth={1.75} /> Qo'shni kataklar bilan birlashtirish</Button>
+          <Button size="sm" variant="quiet" className="justify-start" onClick={onMerge}><Ungroup className="size-4" strokeWidth={1.75} /> Qo'shni katak bilan birlashtirish</Button>
         )}
       </div>
     </fieldset>
   );
 }
 
-function SplitInspector({ design, path, disabled, onChange, onMerge }: {
+type Side = "before" | "after";
+
+/** The lambri strips other cells of the drawing already have: a new lambri cell starts with the same. */
+const lastLambri = (d: Design) => layout(d).leaves.find((l) => l.cell.fill === "lambri" && l.cell.lambri)?.cell.lambri ?? LAMBRI_DEFAULT;
+
+/** Width (v) or height (h) of one cell, typed: its part of the nearest split across gives way on the side picked,
+ *  or the outer size changes when no split crosses it (add-section-sizes-and-lambri). */
+function SectionSize({ design, path, dir, disabled, onCommit }: {
+  design: Design; path: Path; dir: "v" | "h"; disabled: boolean; onCommit: (v: number, from: Side) => void;
+}) {
+  const at = sectionAxis(design, path, dir);
+  const [side, setSide] = useState<Side>("after");
+  const from: Side = at && !at.after ? "before" : at && !at.before ? "after" : side;
+  const span = spanOf(design, path);
+  const names = dir === "v" ? ["chapdagi", "o'ngdagi"] : ["tepadagi", "pastdagi"];
+  const label = dir === "v" ? "Eni" : "Bo'yi";
+  return (
+    <div className="grid min-w-0 content-start gap-1.5 text-sm">
+      <span className="text-xs text-muted">{label}</span>
+      <MmInput value={dir === "v" ? span.w : span.h} disabled={disabled} whole={!at}
+        min={at ? MIN_CELL : 300} max={sectionMax(design, path, dir, from) ?? 6000} onCommit={(v) => onCommit(v, from)} />
+      {!at ? <span className="text-xs text-muted">{dir === "v" ? "Rom eni" : "Rom bo'yi"} o'zgaradi</span>
+        : at.before && at.after ? (
+          <div className="grid gap-1">
+            <span className="text-xs text-muted">Moslashadi:</span>
+            <Segmented size="sm" value={side} onChange={setSide}
+              options={[{ value: "before", label: dir === "v" ? "← Chap" : "↑ Tepa" }, { value: "after", label: dir === "v" ? "O'ng →" : "Past ↓" }]} />
+          </div>
+        ) : <span className="text-xs text-muted">{from === "before" ? names[0] : names[1]} katak moslashadi</span>}
+    </div>
+  );
+}
+
+/** Strip width and direction of a lambri cell, and what the engine makes of them. */
+function LambriFields({ lambri, strips, disabled, onChange }: {
+  lambri: { width: number; dir: LambriDir }; strips?: LambriStrips; disabled: boolean; onChange: (l: { width: number; dir: LambriDir }) => void;
+}) {
+  const cut = strips && lastCut(strips);
+  return (
+    <div className="grid gap-2 rounded-lg border border-line bg-ground/60 p-2.5">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid content-start gap-1.5">
+          <span className="text-xs text-muted">Lamel eni, mm</span>
+          <MmInput whole value={lambri.width} min={LAMBRI_MIN} max={LAMBRI_MAX} disabled={disabled} onCommit={(width) => onChange({ ...lambri, width })} />
+        </div>
+        <div className="grid content-start gap-1.5">
+          <span className="text-xs text-muted">Yo'nalishi</span>
+          <Segmented size="sm" value={lambri.dir} onChange={(dir: LambriDir) => onChange({ ...lambri, dir })}
+            options={(["h", "v"] as LambriDir[]).map((d) => ({ value: d, label: LAMBRI_DIR_LABEL[d] }))} />
+        </div>
+      </div>
+      {strips && (
+        <p className="text-xs text-muted tabular">
+          <span className="font-semibold text-ink">{strips.strips} ta lamel</span> × {mm(strips.length)} mm{cut ? `, oxirgisi ${cut} ga kesiladi` : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SplitInspector({ design, path, disabled, onChange, onMerge, equalising, onEqualise, unchecked }: {
   design: Design; path: Path; disabled: boolean; onChange: (d: Design | ((d: Design) => Design)) => void; onMerge: () => void;
+  equalising: boolean; onEqualise: (by: EqualiseBy) => void; unchecked: boolean;
 }) {
   const s = cellAt(design.root, path);
   if (!isSplit(s)) return null;
@@ -441,37 +626,39 @@ function SplitInspector({ design, path, disabled, onChange, onMerge }: {
       <div className="grid gap-2">
         {s.sizes.map((size, i) => (
           <div key={i} className="flex items-center gap-2">
-            <span className="w-16 text-sm text-muted">{s.split === "v" ? "Ustun" : "Qator"} {i + 1}</span>
-            <MmInput value={size} min={MIN_CELL} max={total - MIN_CELL} disabled={disabled} onCommit={(v) => onChange((d) => resizePart(d, path, i, v))} />
+            <span className="w-16 shrink-0 text-sm text-muted">{s.split === "v" ? "Ustun" : "Qator"} {i + 1}</span>
+            <MmInput value={size} min={MIN_CELL} max={maxPart(s, i)} disabled={disabled} onCommit={(v) => onChange((d) => resizePart(d, path, i, v))} />
             <span className="text-xs text-muted">mm</span>
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="ghost" onClick={() => onChange((d) => updateCell(d, path, (c) => ({ ...(c as typeof s), sizes: s.sizes.map((_, i, a) => (i === a.length - 1 ? total - Math.round(total / a.length) * (a.length - 1) : Math.round(total / a.length))) })))}>
-          Teng bo'lish
-        </Button>
+      <Dividers design={design} path={path} onChange={onChange} />
+      <EqualiseButtons busy={equalising} onPick={onEqualise} />
+      {unchecked && <p className="text-xs text-warn">Teng oyna profil eniga bog'liq — sex uni hali tasdiqlamagan.</p>}
+      <div>
         <Button size="sm" variant="quiet" onClick={onMerge}><Ungroup className="size-4" strokeWidth={1.75} /> Impostlarni olib tashlash</Button>
       </div>
     </fieldset>
   );
 }
 
-/** An odd number of panels cannot open from the centre. */
-const slidingSash = (panels: number, slide: Slide) => ({ type: "sliding" as const, panels, slide: slide === "center" && panels % 2 ? "left" as const : slide });
-
-/** Tiny pictograms of the opening types (same convention as the drawing). */
-function SashIcon({ type }: { type: SashType | "fixed" }) {
-  const common = "fill-none stroke-current";
-  if (type === "door") return <DoorOpen className="size-6" strokeWidth={1.5} />;
+/** What stands between the parts. Shown where a shtulp is possible: between two cells side by side in the frame. */
+function Dividers({ design, path, onChange }: { design: Design; path: Path; onChange: (d: Design) => void }) {
+  const s = cellAt(design.root, path);
+  if (!isSplit(s)) return null;
+  const rows = s.cells.slice(1).map((_, i) => i).filter((i) => isShtulp(s, i) || canShtulp(design, path, i));
+  if (!rows.length) return null;
   return (
-    <svg viewBox="0 0 24 24" className="size-6">
-      <rect x={4} y={3} width={16} height={18} rx={1} className={common} strokeWidth={1.5} />
-      {(type === "turn" || type === "tilt_turn") && <path d="M20 3 L4 12 L20 21" className={common} strokeWidth={1.2} />}
-      {(type === "tilt" || type === "tilt_turn") && <path d="M4 3 L12 21 L20 3" className={common} strokeWidth={1.2} strokeDasharray={type === "tilt" ? "2 1.5" : undefined} />}
-      {type === "sliding" && <path d="M12 3v18M6 12h4M8 10l-2 2 2 2M18 12h-4M16 10l2 2-2 2" className={common} strokeWidth={1.2} />}
-      {type === "fixed" && <path d="M8 8h8M8 12h8M8 16h8" className="stroke-current opacity-30" strokeWidth={1} />}
-    </svg>
+    <div className="grid gap-1.5">
+      <span className="text-sm font-medium">Orasida</span>
+      {rows.map((i) => (
+        <div key={i} className="flex items-center gap-2">
+          <span className="w-16 shrink-0 text-sm text-muted tabular">{i + 1} | {i + 2}</span>
+          <Segmented size="sm" value={isShtulp(s, i) ? "shtulp" : "impost"} onChange={(kind: Divider) => onChange(setDivider(design, path, i, kind))}
+            options={[{ value: "impost", label: "Impost" }, { value: "shtulp", label: "Shtulp" }]} />
+        </div>
+      ))}
+      <p className="text-xs text-muted">Shtulp: ikki tabaqa bir-biriga yopiladi, o'rtada ustun qolmaydi.</p>
+    </div>
   );
 }
-

@@ -32,6 +32,7 @@ class Role(models.TextChoices):
     DOOR_SASH = "door_sash", "Eshik tabaqasi profili"
     SLIDING_SASH = "sliding_sash", "Razdvijnoy tabaqa profili"
     MULLION = "mullion", "Impost profili (T)"
+    SHTULP = "shtulp", "Shtulp profili"
     BEAD = "bead", "Shtapik"
     RUBBER_GLASS = "rubber_glass", "Oyna rezinasi (oyna perimetri)"
     RUBBER_SASH = "rubber_sash", "Tabaqa rezinasi (tabaqa perimetri)"
@@ -40,6 +41,8 @@ class Role(models.TextChoices):
     AREA = "area_m2", "Konstruksiya maydoni"
     PANEL = "panel_m2", "Panel maydoni"
     LAMBRI = "lambri_m2", "Lambri maydoni"
+    LAMBRI_STRIPS = "lambri_strips", "Lambri lamellari (dona)"
+    LAMBRI_LENGTH = "lambri", "Lambri lamellari uzunligi"
     CONSTRUCTIONS = "constructions", "Har konstruksiyaga"
     SASH_ANY = "sash_count", "Har tabaqaga"
     TURN = "turn", "Burilma tabaqa"
@@ -49,11 +52,14 @@ class Role(models.TextChoices):
     SLIDING = "sliding", "Razdvijnoy tabaqa"
     MULLION_COUNT = "mullion_count", "Har impostga"
     MULLION_ENDS = "mullion_ends", "Impost uchlari (ulagich)"
+    SHTULP_COUNT = "shtulp_count", "Har shtulpga"
+    NET = "net", "Moskit to'r (dona)"
     GLASS_UNITS = "glass_units", "Oyna paketi (dona)"
 
 
-BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.BEAD}
-LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RAIL}
+BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.SHTULP,
+             Role.BEAD}
+LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RAIL, Role.LAMBRI_LENGTH}
 AREA_ROLES = {Role.AREA, Role.PANEL, Role.LAMBRI}
 ROLE_UNIT = {**{r: Unit.BARS for r in BAR_ROLES}, **{r: Unit.M for r in LENGTH_ROLES},
              **{r: Unit.M2 for r in AREA_ROLES}}
@@ -72,7 +78,11 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
         "weld_allowance": "Payvand zaxirasi", "mullion_allowance": "Impost zaxirasi", "sash_overlap": "Tabaqa ustamasi",
         "glass_deduction_fixed": "Oyna ayirmasi (qo'zg'almas)", "glass_deduction_sash": "Oyna ayirmasi (tabaqa)",
         "bead_allowance": "Shtapik zaxirasi", "slide_overlap": "Razdvijnoy ustamasi",
+        "shtulp_gap": "Shtulp oralig'i", "shtulp_deduction": "Shtulp ayirmasi",
+        "sash_min_width": "Tabaqa eni, kamida", "sash_max_width": "Tabaqa eni, ko'pi bilan",
+        "sash_min_height": "Tabaqa bo'yi, kamida", "sash_max_height": "Tabaqa bo'yi, ko'pi bilan",
         "junk_pct": "Chiqindi %", "default_glass": "Asosiy oyna",
+        "offcuts_enabled": "Qoldiqlarni omborga olish", "offcut_min_mm": "Qoldiq, kamida",
         "needs_check": "Tekshirilmagan", "is_active": "Faol",
     }
     CHATTER_NAME = "Profil tizimi"
@@ -95,10 +105,21 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
     glass_deduction_sash = mm("Oyna ayirmasi — tabaqada, mm", "10")
     bead_allowance = mm("Shtapik zaxirasi, mm", "0")
     slide_overlap = mm("Razdvijnoy tabaqalar ustamasi, mm", "0")
+    shtulp_gap = mm("Shtulpda ikki tabaqa orasi, mm", "0")
+    shtulp_deduction = mm("Shtulp ayirmasi (tabaqa bo'yidan), mm", "0")
+    # what the hardware allows, sash outer size; 0 = not set. Outside it the drawing warns (adopt-profstroy-builder D5)
+    sash_min_width = mm("Tabaqa eni, kamida, mm", "0")
+    sash_max_width = mm("Tabaqa eni, ko'pi bilan, mm", "0")
+    sash_min_height = mm("Tabaqa bo'yi, kamida, mm", "0")
+    sash_max_height = mm("Tabaqa bo'yi, ko'pi bilan, mm", "0")
     junk_pct = models.DecimalField("Chiqindi (metrli mollar), %", max_digits=5, decimal_places=2, default=Decimal("3"),
                                    validators=[MinValueValidator(ZERO)])
     default_glass = models.ForeignKey("pricing.PriceListItem", null=True, blank=True, on_delete=models.SET_NULL,
                                       related_name="+")
+    # add-profile-offcuts D3: leftovers of the Raskroy at least this long may be kept in stock; off = left as scrap
+    offcuts_enabled = models.BooleanField("Qoldiqlarni omborga olish", default=False)
+    offcut_min_mm = models.DecimalField("Qoldiq, kamida, mm", max_digits=7, decimal_places=1, default=Decimal("500"),
+                                        validators=[MinValueValidator(Decimal("1"))])
     needs_check = models.BooleanField("Sex tasdiqlamagan", default=True)
     is_active = models.BooleanField(default=True)
     notes = models.TextField(blank=True, default="")
@@ -160,3 +181,38 @@ class Construction(AuditModel, SoftDeleteModel):
 
     def __str__(self):
         return self.code or f"KS #{self.pk}"
+
+
+class OffcutStatus(models.TextChoices):
+    FREE = "free", "Bo'sh"
+    RESERVED = "reserved", "Band"
+    USED = "used", "Ishlatilgan"
+    WRITTEN_OFF = "written_off", "Hisobdan chiqarilgan"
+
+
+class Offcut(AuditModel, SoftDeleteModel):
+    """One stored piece of profile left over from a Raskroy (QL-00001), add-profile-offcuts D2.
+
+    The status is derived (D5): written off → reserved for a Loyiha in production or later = used,
+    for a cancelled one = free again, otherwise reserved → free."""
+
+    code = models.CharField(max_length=20, unique=True, null=True, editable=False)
+    item = models.ForeignKey("pricing.PriceListItem", on_delete=models.PROTECT, related_name="+",
+                             verbose_name="Profil")
+    name = models.CharField("Nomi", max_length=200)
+    length_mm = models.DecimalField("Uzunligi, mm", max_digits=7, decimal_places=1,
+                                    validators=[MinValueValidator(Decimal("1"))])
+    source_project = models.ForeignKey("projects.Project", null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name="+", verbose_name="Qaysi loyihadan")
+    reserved_for = models.ForeignKey("projects.Project", null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="+", verbose_name="Qaysi loyihaga")
+    written_off_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["item_id", "length_mm", "id"]
+        verbose_name = "Profil qoldig'i"
+        verbose_name_plural = "Profil qoldiqlari"
+
+    def __str__(self):
+        return self.code or f"QL #{self.pk}"

@@ -5,10 +5,11 @@ cutting for profiles, m / m² / pcs × factor for the rest) → the Loyiha's his
 """
 
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
+from django.db.models import Case, CharField, Value, When
 from django.utils import timezone
 
 from apps.chatter.services import event
@@ -19,6 +20,8 @@ from apps.konstruktor.models import (
     BAR_ROLES,
     LENGTH_ROLES,
     Construction,
+    Offcut,
+    OffcutStatus,
     ProfileSystem,
     ProfileSystemItem,
     Role,
@@ -26,12 +29,13 @@ from apps.konstruktor.models import (
 )
 from apps.pricing.models import PriceListItem
 from apps.projects import services as project_services
-from apps.projects.models import EDITABLE_STATUSES, ProjectStatus, round_sum
+from apps.projects.models import EDITABLE_STATUSES, Project, ProjectStatus, round_sum
 
 ZERO = Decimal("0")
 PARAM_FIELDS = ("frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance",
                 "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
-                "slide_overlap")
+                "slide_overlap", "shtulp_gap", "shtulp_deduction", "sash_min_width", "sash_max_width",
+                "sash_min_height", "sash_max_height")
 
 
 # ------------------------------------------------------------------ profile systems
@@ -65,6 +69,14 @@ def _check_glass(system: ProfileSystem) -> None:
         raise ValidationFailed("Asosiy oyna shu tizimning narx ro'yxatidan bo'lsin", field="default_glass")
 
 
+def _check_limits(system: ProfileSystem) -> None:
+    for side, what in (("width", "eni"), ("height", "bo'yi")):
+        least, most = getattr(system, f"sash_min_{side}"), getattr(system, f"sash_max_{side}")
+        if most and least > most:
+            raise ValidationFailed(f"Tabaqa {what}: kamida {float(least):g}, ko'pi bilan {float(most):g} — teskari yozilgan",
+                                   field=f"sash_max_{side}")
+
+
 def _save_system(system: ProfileSystem) -> None:
     try:
         with transaction.atomic():
@@ -89,6 +101,7 @@ def _sync_items(system: ProfileSystem, items: list[dict], *, actor) -> None:
 def system_create(*, actor, items: list[dict] | None = None, **fields) -> ProfileSystem:
     system = ProfileSystem(**fields)
     _check_glass(system)
+    _check_limits(system)
     system.stamp(actor, created=True)
     _save_system(system)
     if items:
@@ -102,6 +115,7 @@ def system_update(system: ProfileSystem, *, actor, items: list[dict] | None = No
     for k, v in fields.items():
         setattr(system, k, v)
     _check_glass(system)
+    _check_limits(system)
     system.stamp(actor)
     _save_system(system)
     if items is not None:
@@ -119,12 +133,16 @@ def system_delete(system: ProfileSystem, *, actor) -> None:
 # ------------------------------------------------------------------ engine + pricing
 
 
+def _design_error(e: engine.EngineError) -> ValidationFailed:
+    return ValidationFailed(e.message, field=f"design.{e.path}" if e.path else "design")
+
+
 def evaluate(system: ProfileSystem, design: dict) -> dict:
     """Engine output as stored on a construction. Errors become 400 on `design` with the cell path."""
     try:
         res = engine.calculate(design, params_of(system))
     except engine.EngineError as e:
-        raise ValidationFailed(e.message, field=f"design.{e.path}" if e.path else "design") from e
+        raise _design_error(e) from e
     out = res.as_dict()
     default_glass = system.default_glass_id
     for g in out["glass"]:
@@ -136,10 +154,11 @@ def _q(v) -> Decimal:
     return Decimal(str(v))
 
 
-def price_lines(entries: list[tuple]) -> dict:
+def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
     """entries = [(system, engine result, count[, code])] → what they need, priced from the systems' price lists.
 
-    Profiles of all entries are pooled per price-list item and cut together (design D5). Returns
+    Profiles of all entries are pooled per price-list item and cut together (design D5); `stock` = {item id:
+    [offcut dicts]} are stored offcuts reserved for them, sawn first (add-profile-offcuts D6). Returns
     {lines: [...], cut: {item_id: plan}, unmapped: [...], totals: {currency: sum}, area_m2, count}."""
     entries = [(*e, "")[:4] for e in entries]
     systems = {e[0].pk: e[0] for e in entries}
@@ -162,7 +181,7 @@ def price_lines(entries: list[tuple]) -> dict:
         count_total += count
         area += _q(res["area_m2"]) * count
         sources = {**res["counts"], **res["lengths_m"], "sash_count": res["counts"]["sash"],
-                   "mullion_count": res["counts"]["mullion"]}
+                   "mullion_count": res["counts"]["mullion"], "shtulp_count": res["counts"].get("shtulp", 0)}
         # profiles → pieces per mapped item
         for role in BAR_ROLES:
             role_pieces = [p for p in res["pieces"] if p["role"] == role]
@@ -187,6 +206,10 @@ def price_lines(entries: list[tuple]) -> dict:
                 why[g["item"]].add("Oyna")
             else:
                 miss(f"{system.pk}:glass", f"Oyna — tanlanmagan ({system.name})", _q(g["m2"]) * count, "m²")
+        # a net is asked for by hand, so it must not vanish from the price when the system has no row for it
+        nets = res["counts"].get("net", 0)
+        if nets and not maps.get((system.pk, Role.NET)):
+            miss(f"{system.pk}:net", f"{Role.NET.label} ({system.name})", _q(nets) * count, "dona")
         # everything else: source quantity × factor
         for (sid, role), mapped in maps.items():
             if sid != system.pk or role in BAR_ROLES:
@@ -205,9 +228,13 @@ def price_lines(entries: list[tuple]) -> dict:
     for item_id, ps in pieces.items():
         s = bar_of[item_id]
         try:
-            plan = engine.cut(ps, bar_length=float(s.bar_length_mm), kerf=float(s.kerf_mm), trim=float(s.trim_mm))
+            plan = engine.cut(ps, bar_length=float(s.bar_length_mm), kerf=float(s.kerf_mm), trim=float(s.trim_mm),
+                              stock=(stock or {}).get(item_id))
         except engine.CutError as e:
             raise ValidationFailed(e.message, field="design") from e
+        plan["system_id"] = s.pk
+        plan["kerf"], plan["trim"] = float(s.kerf_mm), float(s.trim_mm)
+        plan["keep_min"] = float(s.offcut_min_mm) if s.offcuts_enabled else None
         cut_plans[item_id] = plan
         qty[item_id] += plan["count"]
 
@@ -239,7 +266,16 @@ def price_lines(entries: list[tuple]) -> dict:
 
 def preview(*, system: ProfileSystem, design: dict, count: int = 1) -> dict:
     res = evaluate(system, design)
-    return {"result": res, **price_lines([(system, res, count)])}
+    summary = price_lines([(system, res, count)])
+    return {"result": res, **summary, "offcuts": offcut_hint(summary)}
+
+
+def equalise(*, system: ProfileSystem, design: dict, path: str, by: str) -> dict:
+    """The design with the parts of the split at `path` equal by glass, light opening or axis. Saves nothing."""
+    try:
+        return {"design": engine.equalise(design, path, by, params_of(system))}
+    except engine.EngineError as e:
+        raise _design_error(e) from e
 
 
 # ------------------------------------------------------------------ constructions
@@ -334,12 +370,22 @@ def project_entries(project) -> list[tuple[ProfileSystem, dict, int]]:
             for c in project.constructions.filter(deleted_at__isnull=True).select_related("system")]
 
 
+def project_price_lines(project) -> dict:
+    """price_lines of the Loyiha with the offcuts reserved for it."""
+    return price_lines(project_entries(project), stock=reserved_stock(project))
+
+
 def project_summary(project) -> dict:
-    return price_lines(project_entries(project))
+    summary = project_price_lines(project)
+    summary["offcuts"] = offcuts_block(project, summary)
+    return summary
 
 
-def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, bytes]:
-    """(file name, PDF) with the drawings and the workshop data of the Loyiha, or of one construction."""
+def drawing_pdf(project, *, construction_id: int | None = None, dims: str = "all") -> tuple[str, bytes]:
+    """(file name, PDF) with the drawings and the workshop data of the Loyiha, or of one construction.
+    `dims`: the size rows on the drawings (drawing.DIMS)."""
+    if dims not in drawing.DIMS:
+        raise ValidationFailed(f"O'lchamlar: {', '.join(drawing.DIMS)}", field="dims")
     rows = list(project.constructions.filter(deleted_at__isnull=True).select_related("system"))
     if construction_id is not None:
         rows = [c for c in rows if c.pk == construction_id]
@@ -355,6 +401,8 @@ def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, by
                 for s in systems.values() if s.needs_check]
     warnings += [f"«{s.name}»: razdvijnoy ustamasi 0 — tabaqa eni tabaqalar ustma-ust tushmasdan hisoblangan."
                  for pk, s in systems.items() if pk in sliding and not s.slide_overlap]
+    # the engine's own, as they were when the construction was saved (older results have none)
+    warnings += dict.fromkeys(f"{c.code}: {w['text']}." for c in rows for w in c.result.get("warnings", []))
     area = sum((c.area_m2 * c.count for c in rows), ZERO)
     data = drawing.SheetData(
         number=project.code if construction_id is None else f"{project.code} · {rows[0].code}",
@@ -366,10 +414,10 @@ def drawing_pdf(project, *, construction_id: int | None = None) -> tuple[str, by
                # not kept in the Loyiha: empty lines to fill by hand
                ("Perfougol", ""), ("Rels", ""), ("Lift", ""), ("Etaj", "")],
         items=[drawing.Item(code=c.code, name=c.name, count=c.count, system=c.system.name, design=c.design,
-                            result=c.result, frame=float(c.system.frame_width), mullion=float(c.system.mullion_width),
-                            sash=float(c.system.sash_width), overlap=float(c.system.sash_overlap)) for c in rows],
-        summary=price_lines([(c.system, c.result, c.count, c.code) for c in rows]),
-        glass_names=glass_names, warnings=warnings)
+                            result=c.result, params=params_of(c.system)) for c in rows],
+        summary=(project_price_lines(project) if construction_id is None
+                 else price_lines([(c.system, c.result, c.count, c.code) for c in rows])),
+        glass_names=glass_names, warnings=warnings, dims=dims)
     name = f"Chizma-{project.code}" + (f"-{rows[0].code}" if construction_id is not None else "")
     return f"{name}.pdf", drawing.build_pdf(data)
 
@@ -381,7 +429,7 @@ def fill_calc(project, *, actor) -> list:
     entries = project_entries(project)
     if not entries:
         raise ValidationFailed("Loyihada konstruksiya yo'q")
-    summary = price_lines(entries)
+    summary = price_lines(entries, stock=reserved_stock(project))
     by_list: dict[int, dict] = defaultdict(dict)
     items = {it.pk: it for it in PriceListItem.objects.filter(pk__in=[ln["item_id"] for ln in summary["lines"]])}
     for ln in summary["lines"]:
@@ -394,3 +442,256 @@ def fill_calc(project, *, actor) -> list:
             calc = project_services.calc_create(project, actor=actor, price_list=pl)
         calcs.append(project_services.calc_fill(calc, actor=actor, quantities=by_list.get(pl_id, {})))
     return calcs
+
+
+# ------------------------------------------------------------------ profile offcuts (add-profile-offcuts)
+
+PS = ProjectStatus
+KEEP_STATUSES = {PS.PRODUCTION, PS.READY, PS.DELIVERED, PS.CLOSED}  # the cut is final (D4); reserved → used (D5)
+RESERVE_STATUSES = {PS.DRAFT, PS.CONFIRMED, PS.PROCUREMENT}  # before production
+
+
+def offcut_status(o: Offcut) -> str:
+    """D5, the same rule as offcuts_qs()'s annotation."""
+    if o.written_off_at:
+        return OffcutStatus.WRITTEN_OFF
+    p = o.reserved_for
+    if p is None or p.deleted_at or p.status == PS.CANCELLED:
+        return OffcutStatus.FREE
+    return OffcutStatus.USED if p.status in KEEP_STATUSES else OffcutStatus.RESERVED
+
+
+def offcuts_qs():
+    return Offcut.objects.select_related("item", "source_project", "reserved_for").annotate(status=Case(
+        When(written_off_at__isnull=False, then=Value(OffcutStatus.WRITTEN_OFF)),
+        When(reserved_for__isnull=True, then=Value(OffcutStatus.FREE)),
+        When(reserved_for__deleted_at__isnull=False, then=Value(OffcutStatus.FREE)),
+        When(reserved_for__status=PS.CANCELLED, then=Value(OffcutStatus.FREE)),
+        When(reserved_for__status__in=KEEP_STATUSES, then=Value(OffcutStatus.USED)),
+        default=Value(OffcutStatus.RESERVED), output_field=CharField()))
+
+
+def _stock_row(o: Offcut) -> dict:
+    return {"id": o.pk, "code": o.code, "name": o.name, "length": float(o.length_mm)}
+
+
+def reserved_stock(project) -> dict:
+    """{price-list item id: [offcut]} reserved for the Loyiha and not written off — sawn first in its plan."""
+    out: dict[int, list] = defaultdict(list)
+    for o in Offcut.objects.filter(reserved_for=project, written_off_at__isnull=True).order_by("id"):
+        out[o.item_id].append(_stock_row(o))
+    return dict(out)
+
+
+def _shortest(plan: dict) -> float:
+    return min((p["length"] for b in plan["bars"] for p in b["pieces"]), default=0)
+
+
+def _fitting(item_ids_shortest: dict, *, exclude_project=None) -> list[Offcut]:
+    """Free offcuts of these profiles at least as long as the shortest piece (shorter: not offered, D6)."""
+    if not item_ids_shortest:
+        return []
+    qs = offcuts_qs().filter(status=OffcutStatus.FREE, item_id__in=item_ids_shortest)
+    if exclude_project is not None:
+        qs = qs.exclude(source_project=exclude_project)
+    return [o for o in qs.order_by("item_id", "length_mm", "id")
+            if float(o.length_mm) + 1e-6 >= item_ids_shortest[o.item_id]]
+
+
+def _offcut_out(o: Offcut) -> dict:
+    return {"id": o.pk, "code": o.code, "name": o.name, "item": o.item_id, "item_name": o.item.name,
+            "length_mm": float(o.length_mm),
+            "source": o.source_project.code if o.source_project_id and o.source_project else ""}
+
+
+def _bars_saved(plan: dict, stock: list, o: Offcut) -> int:
+    """How many new bars fewer the plan needs with this offcut reserved too (0: it fits but saves no bar)."""
+    pieces = [p for b in plan["bars"] for p in b["pieces"]]
+    with_it = engine.cut(pieces, bar_length=plan["bar_length"], kerf=plan.get("kerf", 0), trim=plan.get("trim", 0),
+                         stock=[*stock, _stock_row(o)])
+    return plan["count"] - with_it["count"]
+
+
+def offcuts_block(project, summary: dict) -> dict:
+    """What the Raskroy shows: leftovers that may be kept, free offcuts on offer, the ones reserved here."""
+    plans = {int(k): v for k, v in summary["cut"].items()}
+    kept = Counter((o.item_id, int(o.length_mm)) for o in Offcut.objects.filter(source_project=project))
+    keepable = []
+    for item_id, plan in plans.items():
+        least = plan.get("keep_min")
+        if least is None:
+            continue
+        lengths = Counter(int(math.floor(b["offcut"] + 1e-6)) for b in plan["bars"] if b["offcut"] + 1e-6 >= least)
+        for length, n in sorted(lengths.items(), reverse=True):
+            done = min(kept[(item_id, length)], n)
+            keepable.append({"item": item_id, "item_name": plan["item"], "length_mm": length, "count": n,
+                             "kept": done, "left": n - done})
+    offered = []
+    if project.status in RESERVE_STATUSES:
+        stock = reserved_stock(project)
+        for o in _fitting({k: _shortest(p) for k, p in plans.items()}, exclude_project=project):
+            offered.append({**_offcut_out(o), "saves": _bars_saved(plans[o.item_id], stock.get(o.item_id, []), o)})
+    unused = {i for p in plans.values() for i in p.get("stock_unused", [])}
+    reserved = [{**_offcut_out(o), "in_plan": o.pk not in unused}
+                for o in Offcut.objects.filter(reserved_for=project, written_off_at__isnull=True)
+                .select_related("item", "source_project").order_by("item_id", "length_mm", "id")]
+    return {"keep_open": project.status in KEEP_STATUSES, "reserve_open": project.status in RESERVE_STATUSES,
+            "keepable": keepable, "offered": offered, "reserved": reserved}
+
+
+def offcut_hint(summary: dict) -> list[dict]:
+    """Editor hint: free offcuts the drawing's pieces fit, per profile and length (changes nothing)."""
+    plans = {int(k): v for k, v in summary["cut"].items()}
+    groups: Counter = Counter()
+    names = {}
+    for o in _fitting({k: _shortest(p) for k, p in plans.items()}):
+        groups[(o.item_id, float(o.length_mm))] += 1
+        names[o.item_id] = o.item.name
+    return [{"item": i, "item_name": names[i], "length_mm": ln, "count": n}
+            for (i, ln), n in sorted(groups.items(), key=lambda kv: (kv[0][0], -kv[0][1]))]
+
+
+def _locked_project(project) -> Project:
+    return Project.objects.select_for_update().get(pk=project.pk)
+
+
+@transaction.atomic
+def offcuts_keep(project, *, actor, rows: list[dict]) -> list[Offcut]:
+    """Keep leftovers of the Loyiha's final cut as offcuts: [{item, length_mm, qty, name}] (D4)."""
+    project = _locked_project(project)
+    if project.status not in KEEP_STATUSES:
+        raise Conflict("Qoldiqlar loyiha «Ishlab chiqarishda» bosqichiga o'tgach omborga olinadi")
+    if not rows:
+        raise ValidationFailed("Hech narsa tanlanmagan", field="rows")
+    groups = {(g["item"], g["length_mm"]): g for g in offcuts_block(project, project_price_lines(project))["keepable"]}
+    asked: Counter = Counter()
+    created = []
+    for i, row in enumerate(rows):
+        key = (row["item"], int(row["length_mm"]))
+        g = groups.get(key)
+        if g is None:
+            raise ValidationFailed("Bu loyihada bunday qoldiq yo'q", field=f"rows.{i}.length_mm")
+        asked[key] += row["qty"]
+        if asked[key] > g["left"]:
+            raise ValidationFailed(f"Ko'pi bilan {g['left']} ta", field=f"rows.{i}.qty")
+        name = (row.get("name") or "").strip() or g["item_name"]
+        for _ in range(row["qty"]):
+            o = Offcut(item_id=g["item"], name=name, length_mm=Decimal(key[1]), source_project=project)
+            o.stamp(actor, created=True)
+            o.save()
+            assign_code(o, "QL")
+            created.append(o)
+    if created:
+        event(project, f"Omborga {len(created)} ta profil qoldig'i olindi: "
+                       + ", ".join(f"{o.code} {o.name} {int(o.length_mm)} mm" for o in created), actor=actor)
+    return created
+
+
+def _project_offcut(project, offcut_id) -> Offcut:
+    o = Offcut.objects.select_for_update().filter(pk=offcut_id).first()
+    if o is None:
+        raise NotFound("Qoldiq topilmadi")
+    return o
+
+
+@transaction.atomic
+def offcut_reserve(project, offcut_id: int, *, actor) -> Offcut:
+    """"Ishlatish": the offcut is cut first in this Loyiha's plan (D5, D6). Only what fits is allowed."""
+    project = _locked_project(project)
+    if project.status not in RESERVE_STATUSES:
+        raise Conflict(f"Loyiha «{PS(project.status).label}» bosqichida — qoldiq tanlab bo'lmaydi")
+    o = _project_offcut(project, offcut_id)
+    status = offcut_status(o)
+    if o.reserved_for_id == project.pk and status == OffcutStatus.RESERVED:
+        return o
+    if status != OffcutStatus.FREE:
+        where = f" ({o.reserved_for.code})" if status in (OffcutStatus.RESERVED, OffcutStatus.USED) else ""
+        raise Conflict(f"{o.code} — {OffcutStatus(status).label.lower()}{where}")
+    plan = project_price_lines(project)["cut"].get(str(o.item_id))
+    if plan is None:
+        raise ValidationFailed(f"Loyihada «{o.item.name}» kesilmaydi", field="offcut")
+    shortest = _shortest(plan)
+    if float(o.length_mm) + 1e-6 < shortest:
+        raise ValidationFailed(f"Qoldiq {float(o.length_mm):g} mm — loyihadagi eng qisqa detal {shortest:g} mm",
+                               field="offcut")
+    o.reserved_for = project
+    o.stamp(actor)
+    o.save(update_fields=["reserved_for", "updated_by", "updated_at"])
+    event(project, f"Qoldiq band qilindi: {o.code} {o.name} {float(o.length_mm):g} mm", actor=actor)
+    return o
+
+
+@transaction.atomic
+def offcut_release(project, offcut_id: int, *, actor) -> Offcut:
+    project = _locked_project(project)
+    o = _project_offcut(project, offcut_id)
+    if o.reserved_for_id != project.pk:
+        raise Conflict(f"{o.code} bu loyihaga band qilinmagan")
+    if project.status not in RESERVE_STATUSES:
+        raise Conflict(f"Loyiha «{PS(project.status).label}» bosqichida — qoldiq ishlatilgan")
+    o.reserved_for = None
+    o.stamp(actor)
+    o.save(update_fields=["reserved_for", "updated_by", "updated_at"])
+    event(project, f"Qoldiq bo'shatildi: {o.code} {o.name} {float(o.length_mm):g} mm", actor=actor)
+    return o
+
+
+def offcut_profiles() -> list[dict]:
+    rows = (ProfileSystemItem.objects.filter(role__in=BAR_ROLES, system__deleted_at__isnull=True)
+            .select_related("price_list_item__price_list", "system").order_by("price_list_item__name", "system__name"))
+    out: dict[int, dict] = {}
+    for r in rows:
+        it = r.price_list_item
+        row = out.setdefault(it.pk, {"id": it.pk, "name": it.name, "price_list": it.price_list.name, "systems": []})
+        if r.system.name not in row["systems"]:
+            row["systems"].append(r.system.name)
+    return list(out.values())
+
+
+def _check_bar_item(item) -> None:
+    if not ProfileSystemItem.objects.filter(price_list_item=item, role__in=BAR_ROLES).exists():
+        raise ValidationFailed(f"«{item.name}» hech bir profil tizimida xlist bilan kesilmaydi", field="item")
+
+
+@transaction.atomic
+def offcut_create(*, actor, item, length_mm, name: str = "", notes: str = "") -> Offcut:
+    """A piece added by hand (already on the rack)."""
+    _check_bar_item(item)
+    o = Offcut(item=item, length_mm=length_mm, name=(name or "").strip() or item.name, notes=notes)
+    o.stamp(actor, created=True)
+    o.save()
+    assign_code(o, "QL")
+    return o
+
+
+@transaction.atomic
+def offcut_update(o: Offcut, *, actor, **fields) -> Offcut:
+    if "item" in fields and fields["item"].pk != o.item_id:
+        raise ValidationFailed("Profilni o'zgartirib bo'lmaydi — yangi qoldiq qo'shing", field="item")
+    fields.pop("item", None)
+    if "length_mm" in fields and fields["length_mm"] != o.length_mm and offcut_status(o) != OffcutStatus.FREE:
+        raise Conflict("Faqat bo'sh qoldiqning uzunligi o'zgaradi")
+    if "name" in fields:
+        fields["name"] = (fields["name"] or "").strip() or o.item.name
+    for k, v in fields.items():
+        setattr(o, k, v)
+    o.stamp(actor)
+    o.save()
+    return o
+
+
+@transaction.atomic
+def offcut_write_off(o: Offcut, *, actor) -> Offcut:
+    status = offcut_status(o)
+    if status != OffcutStatus.FREE:
+        raise Conflict(f"{o.code} — {OffcutStatus(status).label.lower()}: avval bo'shating")
+    o.written_off_at = timezone.now()
+    o.stamp(actor)
+    o.save(update_fields=["written_off_at", "updated_by", "updated_at"])
+    return o
+
+
+def offcut_delete(o: Offcut, *, actor) -> None:
+    if offcut_status(o) != OffcutStatus.FREE:
+        raise Conflict(f"{o.code} bo'sh emas — o'chirib bo'lmaydi")
+    o.soft_delete()

@@ -143,7 +143,11 @@ FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", default="")
 # Live updates (WebSocket /ws/live/). In-memory layer = one process (dev); set REDIS_URL in production so
 # the worker and the Telegram listener can publish too.
 REDIS_URL = env("REDIS_URL", default="")
-CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [REDIS_URL]}}
+# Each idle socket waits in a 5 s blocking BZPOPMIN (channels_redis brpop_timeout); redis-py's default read
+# timeout is also 5 s, so the client gave up just as the server answered and the consumer died. The read
+# timeout must outlast the blocking read; a dead or stuck Redis still fails after it, never hangs.
+CHANNEL_LAYERS = {"default": {"BACKEND": "channels_redis.core.RedisChannelLayer", "CONFIG": {"hosts": [
+                      {"address": REDIS_URL, "socket_timeout": 15, "socket_connect_timeout": 5}]}}
                   if REDIS_URL else {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 REALTIME_ENABLED = env.bool("REALTIME_ENABLED", default=True)
 

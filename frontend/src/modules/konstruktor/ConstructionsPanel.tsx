@@ -1,6 +1,6 @@
 // The Loyiha's constructions as cards with their drawing; from here sales sends them to the hisob-kitob
 // and the workshop opens the cutting plan.
-import { Calculator, Copy, DraftingCompass, FileDown, MoreHorizontal, Plus, Scissors, Trash2 } from "lucide-react";
+import { Calculator, ChevronDown, Copy, DraftingCompass, FileDown, MoreHorizontal, Plus, Scissors, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useCan } from "@/auth/AuthProvider";
@@ -50,10 +50,15 @@ export function ConstructionsPanel({ projectId, locked, canEditCalc }: { project
           </Button>
         )}
         {rows.length > 0 && (
-          <Button variant="ghost" busy={pdf.isPending} onClick={() => pdf.mutate(undefined, { onError: notifyError })}
-            title="Chizma, kesish ro'yxati va oyna o'lchamlari bitta PDF faylda">
-            <FileDown className="size-4" strokeWidth={1.75} /> Chizma PDF
-          </Button>
+          <div className="flex items-center">
+            <Button variant="ghost" busy={pdf.isPending} onClick={() => pdf.mutate({}, { onError: notifyError })}
+              title="Chizma, kesish ro'yxati va oyna o'lchamlari bitta PDF faylda">
+              <FileDown className="size-4" strokeWidth={1.75} /> Chizma PDF
+            </Button>
+            <Menu trigger={() => <IconButton label="PDF: chizmadagi o'lchamlar" disabled={pdf.isPending}><ChevronDown className="size-4" strokeWidth={1.75} /></IconButton>}
+              items={([["all", "Hamma o'lchamlar bilan"], ["overall", "Faqat umumiy o'lcham"], ["none", "Chizmada o'lchamsiz"]] as const)
+                .map(([dims, label]) => ({ label, onClick: () => pdf.mutate({ dims }, { onError: notifyError }) }))} />
+          </div>
         )}
         {rows.length > 0 && (
           <Button variant="ghost" onClick={() => navigate(`/projects/${projectId}/cut-plan`)}>

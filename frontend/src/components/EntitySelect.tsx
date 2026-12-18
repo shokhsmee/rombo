@@ -24,7 +24,8 @@ export function EntitySelect({ endpoint, value, onChange, current, extraParams, 
   value: number | null;
   onChange: (id: number | null, option: Option | null) => void;
   current?: Option | null;
-  extraParams?: Record<string, string>;
+  /** Fixed filters of the list; an array repeats the key (?status=draft&status=confirmed). */
+  extraParams?: Record<string, string | string[]>;
   placeholder?: string;
   error?: string;
   disabled?: boolean;
@@ -81,7 +82,7 @@ export function EntitySelect({ endpoint, value, onChange, current, extraParams, 
 
   const { data, isFetching } = useQuery({
     queryKey: ["picker", endpoint, debounced, extraParams],
-    queryFn: async () => (await api.get<Page<Option>>(`/${endpoint}/`, { params: { q: debounced, size: 20, ...extraParams } })).data,
+    queryFn: async () => (await api.get<Page<Option>>(`/${endpoint}/`, { params: { q: debounced, size: 20, ...extraParams }, paramsSerializer: { indexes: null } })).data,
     enabled: open,
     staleTime: 30_000,
   });

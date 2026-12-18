@@ -9,9 +9,12 @@ from apps.access.permissions import page_required
 from apps.access.registry import Action, Pages
 from apps.core.views import ServiceModelViewSet
 from apps.konstruktor import services
-from apps.konstruktor.models import Construction, ProfileSystem
+from apps.konstruktor.models import Construction, OffcutStatus, ProfileSystem
 from apps.konstruktor.serializers import (
     ConstructionSerializer,
+    EqualiseSerializer,
+    KeepSerializer,
+    OffcutSerializer,
     PreviewSerializer,
     SystemListSerializer,
     SystemSerializer,
@@ -57,16 +60,17 @@ class ConstructionViewSet(ServiceModelViewSet):
     page_key = Pages.CONSTRUCTIONS
     serializer_class = ConstructionSerializer
     filterset_fields = ["project", "system"]
-    search_fields = ["code", "name"]
+    search_fields = ["code", "name", "project__code", "project__name", "project__client__name"]
+    ordering_fields = ["updated_at", "code", "area_m2"]
     ordering = ["project_id", "sort_order", "id"]
-    permission_action_map = {"duplicate": Action.CREATE, "preview": Action.VIEW}
+    permission_action_map = {"duplicate": Action.CREATE, "preview": Action.VIEW, "equalise": Action.VIEW}
 
     service_create = services.construction_create
     service_update = services.construction_update
     service_delete = services.construction_delete
 
     def get_queryset(self):
-        return Construction.objects.select_related("system", "product_type", "project")
+        return Construction.objects.select_related("system", "product_type", "project__client")
 
     @action(detail=True, methods=["post"])
     def duplicate(self, request, pk=None):
@@ -78,6 +82,12 @@ class ConstructionViewSet(ServiceModelViewSet):
         s = PreviewSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         return Response(services.preview(**s.validated_data))
+
+    @action(detail=False, methods=["post"])
+    def equalise(self, request):
+        s = EqualiseSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        return Response(services.equalise(**s.validated_data))
 
 
 def _project(pk) -> Project:
@@ -96,11 +106,12 @@ def project_summary_view(request, pk):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS)])
 def project_drawing_view(request, pk):
-    """The drawing PDF of the Loyiha, or of one construction (?construction=<id>)."""
+    """The drawing PDF of the Loyiha, or of one construction (?construction=<id>); ?dims=all|overall|none."""
     cid = request.query_params.get("construction")
     if cid is not None and not cid.isdecimal():
         raise NotFound("Konstruksiya topilmadi")
-    name, pdf = services.drawing_pdf(_project(pk), construction_id=int(cid) if cid else None)
+    name, pdf = services.drawing_pdf(_project(pk), construction_id=int(cid) if cid else None,
+                                     dims=request.query_params.get("dims") or "all")
     resp = HttpResponse(pdf, content_type="application/pdf")
     resp["Content-Disposition"] = f'attachment; filename="{name}"'
     return resp
@@ -112,3 +123,65 @@ def project_drawing_view(request, pk):
 def fill_calc_view(request, pk):
     calcs = services.fill_calc(_project(pk), actor=request.user)
     return Response({"calcs": [{"id": c.pk, "title": c.title, "total": str(c.total)} for c in calcs]})
+
+
+class OffcutViewSet(ServiceModelViewSet):
+    """Profil qoldiqlari (add-profile-offcuts): the rack of kept pieces."""
+
+    page_key = Pages.OFFCUTS
+    serializer_class = OffcutSerializer
+    filterset_fields = ["item"]
+    search_fields = ["code", "name", "item__name", "source_project__code", "reserved_for__code"]
+    ordering_fields = ["code", "name", "item__name", "length_mm", "created_at"]
+    ordering = ["item__name", "-length_mm", "id"]
+    permission_action_map = {"write_off": Action.UPDATE, "profiles": Action.VIEW}
+
+    service_create = services.offcut_create
+    service_update = services.offcut_update
+    service_delete = services.offcut_delete
+
+    def get_queryset(self):
+        qs = services.offcuts_qs()
+        status = self.request.query_params.get("status")
+        if status:
+            wanted = [s for s in status.split(",") if s in OffcutStatus.values]
+            qs = qs.filter(status__in=wanted)
+        return qs
+
+    @action(detail=False, methods=["get"])
+    def profiles(self, request):
+        """Profiles a piece may be added for: price-list items cut from bars in some profile system."""
+        return Response(services.offcut_profiles())
+
+    @action(detail=True, methods=["post"], url_path="write-off")
+    def write_off(self, request, pk=None):
+        o = services.offcut_write_off(self.get_object(), actor=request.user)
+        return Response(self.get_serializer(self._reload(o)).data)
+
+
+def _offcut_out(o) -> dict:
+    return OffcutSerializer(services.offcuts_qs().get(pk=o.pk)).data
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS),
+                     page_required(Pages.OFFCUTS, Action.CREATE)])
+def offcuts_keep_view(request, pk):
+    s = KeepSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    created = services.offcuts_keep(_project(pk), actor=request.user, rows=s.validated_data["rows"])
+    return Response({"created": [_offcut_out(o) for o in created]}, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS),
+                     page_required(Pages.OFFCUTS, Action.UPDATE)])
+def offcut_reserve_view(request, pk, oid):
+    return Response(_offcut_out(services.offcut_reserve(_project(pk), oid, actor=request.user)))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS),
+                     page_required(Pages.OFFCUTS, Action.UPDATE)])
+def offcut_release_view(request, pk, oid):
+    return Response(_offcut_out(services.offcut_release(_project(pk), oid, actor=request.user)))
