@@ -19,7 +19,7 @@ class UserListSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "username", "full_name", "first_name", "last_name", "email", "phone",
-                  "is_active", "is_superuser", "last_login", "roles"]
+                  "is_active", "is_superuser", "shop_floor_mode", "last_login", "roles"]
 
 
 class UserSerializer(UserListSerializer):
@@ -54,12 +54,24 @@ class UserSerializer(UserListSerializer):
 
 class MeSerializer(UserListSerializer):
     permissions = serializers.SerializerMethodField()
+    employee = serializers.SerializerMethodField()
+    shop_floor_enabled = serializers.SerializerMethodField()
 
     class Meta(UserListSerializer.Meta):
-        fields = [*UserListSerializer.Meta.fields, "permissions"]
+        fields = [*UserListSerializer.Meta.fields, "permissions", "employee", "shop_floor_enabled"]
 
     def get_permissions(self, obj) -> dict[str, list[str]]:
         return effective_permissions(obj)
+
+    def get_employee(self, obj) -> dict | None:
+        emp = getattr(obj, "employee", None)
+        return {"id": emp.id, "code": emp.code, "name": emp.name} if emp else None
+
+    def get_shop_floor_enabled(self, obj) -> bool:
+        """add-shop-floor: the company switch; the app lands `shop_floor_mode` users on the board only when on."""
+        from apps.company.models import Company
+
+        return Company.get().shop_floor_enabled
 
 
 class PasswordSerializer(serializers.Serializer):

@@ -61,6 +61,7 @@ export function useLiveSocket(on: boolean) {
         liveEvents.emit(m);
         if (m.type === "crm") refresh([["crm/leads"], ["crm/tasks"], ["crm/pipelines"], ["chatter"]]);
         else if (m.type === "calls" || m.type === "sync") refresh([["telephony/calls"], ["crm/connections"], ["crm/leads"]]);
+        else if (m.type === "shop_floor") refresh([["production"]]);
         else if (m.type === "notify") toast.info(m.title, m.body, m.link ? () => navigate(m.link) : undefined);
       };
       socket.onclose = (e) => {

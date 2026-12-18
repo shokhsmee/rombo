@@ -10,7 +10,7 @@ export type PageKey =
   | "purchase_approve" | "purchase_orders" | "goods_receipts" | "suppliers"
   | "accounting" | "accounts" | "invoices" | "accounting_reports"
   | "kassa" | "cash_orders" | "cash_book" | "payment_requests" | "payment_approve" | "approval_steps"
-  | "inventory" | "stock" | "products" | "warehouses" | "offcuts" | "bom"
+  | "inventory" | "stock" | "products" | "warehouses" | "offcuts" | "bom" | "shop_floor"
   | "mcp" | "specs" | "fix_ideas" | "constructions" | "profile_systems";
 export type PermAction = "view" | "create" | "update" | "delete";
 
@@ -22,6 +22,10 @@ export type Me = {
   is_superuser: boolean;
   roles: { id: number; name: string }[];
   permissions: Partial<Record<PageKey, PermAction[]>>;
+  employee: { id: number; code: string; name: string } | null;
+  /** add-shop-floor: the user lands on the Ish doskasi (minimal shell) while the company switch is on */
+  shop_floor_mode: boolean;
+  shop_floor_enabled: boolean;
 };
 
 type AuthCtx = {
@@ -66,8 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const me = hasToken ? meQuery.data ?? null : null;
 
+  // the Ish doskasi exists only while the company switch is on (the API refuses it the same way)
   const can = useCallback(
-    (page: PageKey, action: PermAction = "view") => !!me?.permissions[page]?.includes(action),
+    (page: PageKey, action: PermAction = "view") =>
+      !!me?.permissions[page]?.includes(action) && (page !== "shop_floor" || me.shop_floor_enabled),
     [me],
   );
 

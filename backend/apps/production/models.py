@@ -1,0 +1,130 @@
+"""Ish doskasi (add-shop-floor): Uchastkalar (workstations), Naryadlar (work orders, one per Loyiha), their
+Bosqichlar (operations, one per Uchastka) and the workers' time logs. Writes only in services.py."""
+
+from django.core.validators import MinValueValidator
+from django.db import models
+
+from apps.core.models import AuditModel, SoftDeleteModel
+
+
+class Workstation(AuditModel, SoftDeleteModel):
+    """Uchastka: one place on the line (Kesish, Payvandlash…). Active ones, in order, are a naryad's route."""
+
+    name = models.CharField("Nomi", max_length=100)
+    sort_order = models.PositiveSmallIntegerField("Tartib", default=0)
+    is_active = models.BooleanField("Faol", default=True, db_index=True)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+        verbose_name = "Uchastka"
+        verbose_name_plural = "Uchastkalar"
+
+    def __str__(self):
+        return self.name
+
+
+class WorkOrderStatus(models.TextChoices):
+    PLANNED = "planned", "Rejada"
+    IN_PROGRESS = "in_progress", "Jarayonda"
+    DONE = "done", "Tayyor"
+    CANCELLED = "cancelled", "Bekor qilindi"
+
+
+LIVE_STATUSES = (WorkOrderStatus.PLANNED, WorkOrderStatus.IN_PROGRESS)
+
+
+class WorkOrder(AuditModel, SoftDeleteModel):
+    """Naryad: the Loyiha's pieces going through the line as one batch (design D2)."""
+
+    TRACK = {"status": "Holat", "qty": "Soni", "notes": "Izoh"}
+    CHATTER_NAME = "Naryad"
+
+    code = models.CharField(max_length=20, unique=True, null=True, editable=False)  # NR-00001
+    project = models.ForeignKey("projects.Project", on_delete=models.PROTECT, related_name="work_orders")
+    status = models.CharField(
+        max_length=20, choices=WorkOrderStatus.choices, default=WorkOrderStatus.PLANNED, db_index=True
+    )
+    qty = models.PositiveIntegerField("Soni (dona)", validators=[MinValueValidator(1)])
+    items_text = models.CharField("Buyumlar", max_length=500, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        verbose_name = "Naryad"
+        verbose_name_plural = "Naryadlar"
+
+    def __str__(self):
+        return self.code or f"NR #{self.pk}"
+
+
+class OperationStatus(models.TextChoices):
+    PENDING = "pending", "Navbatda"
+    RUNNING = "running", "Jarayonda"
+    PAUSED = "paused", "To'xtatilgan"
+    DONE = "done", "Tayyor"
+
+
+class Operation(models.Model):
+    """Bosqich: one Uchastka's share of a naryad. Counts are sums of its time logs (design D6)."""
+
+    work_order = models.ForeignKey(WorkOrder, on_delete=models.CASCADE, related_name="operations")
+    workstation = models.ForeignKey(Workstation, on_delete=models.PROTECT, related_name="operations")
+    sequence = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(
+        max_length=20, choices=OperationStatus.choices, default=OperationStatus.PENDING, db_index=True
+    )
+    qty_planned = models.PositiveIntegerField()
+    qty_done = models.PositiveIntegerField(default=0)
+    qty_scrap = models.PositiveIntegerField(default=0)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["work_order_id", "sequence", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["work_order", "workstation"], name="operation_unique_station")
+        ]
+
+    def __str__(self):
+        return f"{self.work_order} · {self.workstation}"
+
+    @property
+    def qty_left(self) -> int:
+        return max(self.qty_planned - self.qty_done - self.qty_scrap, 0)
+
+
+class PauseReason(models.TextChoices):
+    BREAK = "break", "Tanaffus"
+    MATERIAL = "material", "Material yo'q"
+    MACHINE = "machine", "Uskuna buzildi"
+    OTHER = "other", "Boshqa"
+
+
+class TimeLog(models.Model):
+    """One worker's stretch on a bosqich: Boshlash opens it, To'xtatish / Tugatish closes it with
+    the counts."""
+
+    operation = models.ForeignKey(Operation, on_delete=models.CASCADE, related_name="logs")
+    employee = models.ForeignKey("employees.Employee", on_delete=models.PROTECT, related_name="time_logs")
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    qty_done = models.PositiveIntegerField(default=0)
+    qty_scrap = models.PositiveIntegerField(default=0)
+    pause_reason = models.CharField(max_length=20, choices=PauseReason.choices, blank=True, default="")
+    note = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
+        constraints = [
+            # a worker is on one job at a time (design D5)
+            models.UniqueConstraint(
+                fields=["employee"],
+                condition=models.Q(ended_at__isnull=True),
+                name="timelog_one_open_per_employee",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.employee_id} @ {self.operation_id}"

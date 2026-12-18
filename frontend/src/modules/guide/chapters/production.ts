@@ -247,4 +247,40 @@ export const CHAPTERS: GuideSection[] = [
       ["Ro'yxat bo'sh: «Tarkib bo'yicha beriladigan material yo'q».", "Buyumlarga mahsulot tanlanmagan yoki hammasi allaqachon berilgan. Kerak bo'lsa, materialni pastdan qo'lda qo'shing."],
     ],
   },
+  {
+    id: "shop-floor",
+    part: "Ishlab chiqarish",
+    pics: "production",
+    pages: ["shop_floor"],
+    title: "Ish doskasi (sex)",
+    who: "Sex ishchilari va usta uchun",
+    intro:
+      "Ish doskasi — sexdagi planshet ekrani. Har bir uchastka (Kesish, Payvandlash…) o'z navbatini ko'radi, ishchi «Boshlash», «To'xtatish», «Tugatish» tugmalarini bosadi. Ofis esa har bir loyiha qayerdaligini jonli ko'radi.",
+    to: "/shop-floor",
+    blocks: [
+      {
+        h: "Yoqish",
+        steps: [
+          "Sozlamalar → Kompaniya → «Ish doskasi» → Yoqilgan.",
+          "Ishchining rolida «Ish doskasi» ruxsati bo'lsin (tayyor rol: «Sex ishchisi»).",
+          "Ishchining loginini xodim kartochkasiga bog'lang — vaqt shu xodim nomiga yoziladi.",
+          "Faqat sex ekrani kerak bo'lsa: Foydalanuvchilar → «Faqat Ish doskasi (sex rejimi)».",
+        ],
+      },
+      {
+        h: "Naryad",
+        text: "Loyiha «Ishlab chiqarishda» holatiga o'tganda naryad (NR-…) o'zi ochiladi: loyihadagi barcha dona, har bir faol uchastka uchun bitta bosqich. Oldin ishlab chiqarishga o'tgan loyihalar uchun — Umumiy → «Naryad ochish».",
+      },
+      {
+        h: "Ishchi nima qiladi",
+        points: [
+          "Yuqoridan o'z uchastkasini tanlaydi — planshet uni eslab qoladi.",
+          "«Boshlash» — ish va vaqt boshlanadi. Bir vaqtda bitta ish.",
+          "«To'xtatish» — sabab (tanaffus, material yo'q, uskuna) va shu paytgacha tayyor / brak soni.",
+          "«Tugatish» — qolgan hammasi tayyor; brak bo'lsa sonini kiriting.",
+        ],
+        tip: "Oxirgi uchastka tugatganda naryad «Tayyor» bo'ladi va loyiha tarixida yoziladi. Loyiha holatini o'zgartirish hozircha qo'lda.",
+      },
+    ],
+  },
 ];

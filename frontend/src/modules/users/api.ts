@@ -14,6 +14,7 @@ export type UserListItem = {
   phone: string;
   is_active: boolean;
   is_superuser: boolean;
+  shop_floor_mode: boolean;
   last_login: string | null;
   roles: { id: number; name: string }[];
 };
@@ -26,7 +27,7 @@ export type User = UserListItem & {
 
 export type UserInput = Partial<{
   username: string; first_name: string; last_name: string; email: string; phone: string;
-  is_active: boolean; is_superuser: boolean; role_ids: number[]; password: string;
+  is_active: boolean; is_superuser: boolean; shop_floor_mode: boolean; role_ids: number[]; password: string;
 }>;
 
 export const usersApi = crudResource<UserListItem, User, UserInput>("users");

@@ -16,12 +16,12 @@ import { useResetPassword, usersApi, type User } from "./api";
 
 type Values = {
   username: string; first_name: string; last_name: string; email: string; phone: string;
-  is_active: boolean; is_superuser: boolean; role_ids: number[]; password: string;
+  is_active: boolean; is_superuser: boolean; shop_floor_mode: boolean; role_ids: number[]; password: string;
 };
 
 const EMPTY: Values = {
   username: "", first_name: "", last_name: "", email: "", phone: "",
-  is_active: true, is_superuser: false, role_ids: [], password: "",
+  is_active: true, is_superuser: false, shop_floor_mode: false, role_ids: [], password: "",
 };
 
 export function UserFormPage() {
@@ -42,7 +42,7 @@ export function UserFormPage() {
     record: u,
     toForm: (x) => ({
       username: x.username, first_name: x.first_name, last_name: x.last_name, email: x.email, phone: x.phone,
-      is_active: x.is_active, is_superuser: x.is_superuser, role_ids: x.roles.map((r) => r.id).sort((a, b) => a - b), password: "",
+      is_active: x.is_active, is_superuser: x.is_superuser, shop_floor_mode: x.shop_floor_mode, role_ids: x.roles.map((r) => r.id).sort((a, b) => a - b), password: "",
     }),
     validate: {
       username: (v) => (/^[\w.@+-]{3,}$/.test(v) ? null : "Kamida 3 ta belgi, bo'sh joysiz"),
@@ -100,6 +100,12 @@ export function UserFormPage() {
                 <div className="flex flex-wrap gap-x-6 gap-y-2 pt-2">
                   <Toggle label="Faol" checked={v.is_active} disabled={isSelf || !editable} onChange={(x) => form.set("is_active", x)} />
                   <Toggle label="Superuser" checked={v.is_superuser} disabled={isSelf || !editable} onChange={(x) => form.set("is_superuser", x)} />
+                </div>
+              </Row>
+              <Row label="Ish doskasi">
+                <div className="grid gap-1 pt-2">
+                  <Toggle label="Faqat Ish doskasi (sex rejimi)" checked={v.shop_floor_mode} disabled={!editable} onChange={(x) => form.set("shop_floor_mode", x)} />
+                  <span className="text-xs text-muted">Kirganda to'g'ri sex ekrani ochiladi, ERP menyusi ko'rinmaydi. Rolda «Ish doskasi» ruxsati va Kompaniyada yoqilgan bo'lishi kerak.</span>
                 </div>
               </Row>
               <Row label="Rollar" error={form.errors.role_ids} wide>

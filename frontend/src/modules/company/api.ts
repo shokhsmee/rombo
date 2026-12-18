@@ -20,6 +20,7 @@ export type Company = {
   vat_code: string;
   vat_rate: string;
   lock_date: string | null;
+  shop_floor_enabled: boolean;
   updated_at: string;
 };
 

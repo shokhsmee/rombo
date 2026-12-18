@@ -13,7 +13,7 @@ type Values = Omit<Company, "updated_at" | "delivery_days" | "prepay_percent" | 
 const EMPTY: Values = {
   name: "", legal_form: "", director: "", director_short: "", city: "", address: "", bank_account: "", bank_name: "",
   mfo: "", inn: "", phone: "", delivery_days: "25", prepay_percent: "50",
-  vat_payer: false, vat_code: "", vat_rate: "12", lock_date: "",
+  vat_payer: false, vat_code: "", vat_rate: "12", lock_date: "", shop_floor_enabled: false,
 };
 
 /** Sozlamalar → Kompaniya: the seller's requisites printed on every shartnoma. */
@@ -79,6 +79,14 @@ export function CompanyPage() {
             <Row label="Davr yopilgan sana">
               <Input type="date" className="w-44" {...form.text("lock_date")} />
               <span className="text-xs text-muted">Shu sana va undan oldingi kunlarga o'tkazma va storno qilib bo'lmaydi. Oy yopilgach qo'ying; bo'sh — hammasi ochiq.</span>
+            </Row>
+          </FieldGrid>
+          <FieldGrid title="Ishlab chiqarish">
+            <Row label="Ish doskasi">
+              <div className="grid gap-1 pt-2">
+                <Toggle label="Yoqilgan" checked={v.shop_floor_enabled} disabled={!can.update} onChange={(x) => form.set("shop_floor_enabled", x)} />
+                <span className="text-xs text-muted">Sex ishchilari uchun planshet ekrani: navbat, «Boshlash / To'xtatish / Tugatish». O'chiq bo'lsa menyuda ko'rinmaydi va naryad ochilmaydi.</span>
+              </div>
             </Row>
           </FieldGrid>
         </fieldset>

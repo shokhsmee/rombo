@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.kassa",
     "apps.inventory",
     "apps.mrp",
+    "apps.production",
     "apps.dashboard",
     "apps.crm",
     "apps.telegram",

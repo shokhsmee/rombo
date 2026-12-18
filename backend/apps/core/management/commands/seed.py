@@ -25,7 +25,7 @@ DEFAULT_ROLES = {
         Pages.PAYMENT_REQUESTS: FULL, Pages.PAYMENT_APPROVE: dict(can_view=True, can_update=True),
         Pages.APPROVAL_STEPS: FULL,
         Pages.INVENTORY: FULL, Pages.STOCK: VIEW, Pages.PRODUCTS: FULL, Pages.WAREHOUSES: FULL,
-        Pages.BOM: FULL, Pages.SERVICE_REQUESTS: FULL, Pages.SERVICE_MASTERS: FULL,
+        Pages.BOM: FULL, Pages.SHOP_FLOOR: FULL, Pages.SERVICE_REQUESTS: FULL, Pages.SERVICE_MASTERS: FULL,
         Pages.MCP: MCP, Pages.SPECS: VIEW, Pages.FIX_IDEAS: FULL,
     }),
     "Buxgalter": ("Jurnal, hisob-fakturalar, hisoblar rejasi, hisobotlar va kassa", {
@@ -60,6 +60,10 @@ DEFAULT_ROLES = {
         Pages.DASHBOARD: VIEW, Pages.PROJECTS: VIEW, Pages.GOODS_RECEIPTS: EDIT, Pages.INVENTORY: FULL,
         Pages.STOCK: VIEW, Pages.PRODUCTS: EDIT, Pages.WAREHOUSES: dict(can_view=True, can_update=True),
         Pages.MRP: VIEW, Pages.BOM: VIEW,
+    }),
+    # also created by production/migrations/0002 for databases seeded before add-shop-floor
+    "Sex ishchisi": ("Ish doskasi: navbat, boshlash / to'xtatish / tugatish", {
+        Pages.SHOP_FLOOR: dict(can_view=True, can_update=True),
     }),
     # also created by specs/migrations/0002 for databases seeded before it existed
     "MCP tahlilchi": ("Claude orqali tizim va spetsifikatsiyalarni ko'radi, takliflar yozadi", {

@@ -32,6 +32,7 @@ CHATTER_PAGES = {
     "inventory.product": Pages.PRODUCTS,
     "inventory.warehouse": Pages.WAREHOUSES,
     "mrp.bom": Pages.BOM,
+    "production.workorder": Pages.SHOP_FLOOR,
     "maintenance.servicerequest": Pages.SERVICE_REQUESTS,
     "maintenance.master": Pages.SERVICE_MASTERS,
     "specs.fixidea": Pages.FIX_IDEAS,

@@ -20,6 +20,13 @@ export function RequirePage({ page, children }: { page: PageKey; children: React
   return <>{children}</>;
 }
 
+/** add-shop-floor: a user in shop-floor mode never sees the office ERP — every route opens the Ish doskasi. */
+export function OfficeOnly({ children }: { children: ReactNode }) {
+  const { me, can } = useAuth();
+  if (me?.shop_floor_mode && can("shop_floor")) return <Navigate to="/shop-floor" replace />;
+  return <>{children}</>;
+}
+
 export function NoAccess() {
   return (
     <div className="grid min-h-[60vh] place-items-center">
