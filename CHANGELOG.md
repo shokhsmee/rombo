@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
+## 2026-12-19
+- `fix(konstruktor)`: on wide screens (xl) the construction editor's drawing stays pinned under the top bar while the
+  Katak / Hisob / Konstruksiya panels scroll past it, and the drawing shrinks to fit the screen height, so the sizes,
+  the drawing and its warnings stay in view together. Narrower screens keep the single column as before.
+
 ## 2026-12-18
 - `add-shop-floor-stages`: Ish doskasi bosqichlari, like Odoo's routing + Quality Control Points. **Settings page**
   Sozlamalar → Ishlab chiqarish → Bosqichlar (`/settings/workstations`, `shop_floor` view to see, create to change):

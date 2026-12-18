@@ -303,6 +303,8 @@ export function ConstructionEditorPage() {
       )}
 
       <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
+        {/* The drawing stays in view while the side panels (Katak, Hisob, Konstruksiya) scroll past it. */}
+        <div className="min-w-0 xl:sticky xl:top-[69px] xl:max-h-[calc(100vh-90px)] xl:overflow-y-auto">
         <Sheet>
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Eni, mm" className="w-28">
@@ -328,7 +330,7 @@ export function ConstructionEditorPage() {
 
           <div ref={frame} className="relative grid place-items-center rounded-xl border border-line bg-ground/60 p-3" onClick={() => setSel(null)}>
             <WindowDrawing design={design} widths={widths} selected={selKey} errorPath={error?.path ?? null}
-              warnings={warnings} onFlip={editable ? flip : undefined} result={sizes} glassNames={glassNames} dims={dims} className="h-[min(62vh,640px)] w-full"
+              warnings={warnings} onFlip={editable ? flip : undefined} result={sizes} glassNames={glassNames} dims={dims} className="h-[min(62vh,640px)] w-full xl:h-[min(62vh,640px,calc(100vh-440px))]"
               onSelect={(path, kind) => setSel({ path, kind })} editing={dimEdit?.dim}
               onDim={editable ? (dim, at) => setDimEdit({ dim, anchor: anchorOf(at, frame.current!.getBoundingClientRect()) }) : undefined} />
             {dimEdit && (
@@ -353,6 +355,7 @@ export function ConstructionEditorPage() {
             </ul>
           )}
         </Sheet>
+        </div>
 
         <div className="grid content-start gap-3">
           <Panel title={sel ? (sel.kind === "leaf" ? `Katak ${leafNumber(design, sel.path)}` : "Impost — qismlar") : "Katakni tanlang"}>
