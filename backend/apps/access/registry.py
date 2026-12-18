@@ -50,6 +50,7 @@ class Pages:
     SUPPLIERS = "suppliers"
     MRP = "mrp"
     BOM = "bom"
+    SHOP_FLOOR = "shop_floor"  # Ish doskasi: workers' board (add-shop-floor)
     EMPLOYEES = "employees"
     USERS = "users"
     ROLES = "roles"
@@ -101,6 +102,7 @@ PAGES: tuple[PageDef, ...] = (
     PageDef(Pages.SERVICE_MASTERS, "Ustalar", "Servis"),
     PageDef(Pages.BOM, "Tarkiblar (BOM)", "Ishlab chiqarish"),
     PageDef(Pages.MRP, "MRP — material rejalash", "Ishlab chiqarish", VIEW_ONLY),
+    PageDef(Pages.SHOP_FLOOR, "Ish doskasi (sex)", "Ishlab chiqarish"),
     PageDef(Pages.ACCOUNTING, "Jurnal (o'tkazmalar)", "Buxgalteriya", (Action.VIEW, Action.CREATE, Action.UPDATE)),
     PageDef(Pages.INVOICES, "Hisob-fakturalar", "Buxgalteriya"),
     PageDef(Pages.ACCOUNTS, "Hisoblar rejasi, rollar, kurslar", "Buxgalteriya"),

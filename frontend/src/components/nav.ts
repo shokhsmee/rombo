@@ -28,6 +28,7 @@ import {
   Package,
   PackageCheck,
   PhoneCall,
+  Presentation,
   Recycle,
   Receipt,
   Send,
@@ -94,6 +95,7 @@ export const NAV: NavGroup[] = [
     items: [
       { page: "bom", label: "Tarkiblar (BOM)", to: "/mrp/boms", icon: Layers },
       { page: "mrp", label: "MRP", to: "/mrp", icon: Factory },
+      { page: "shop_floor", label: "Ish doskasi", to: "/shop-floor", icon: Presentation },
     ],
   },
   {

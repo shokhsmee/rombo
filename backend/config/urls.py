@@ -18,6 +18,7 @@ api_v1 = [
     path("kassa/", include("apps.kassa.urls")),
     path("inventory/", include("apps.inventory.urls")),
     path("mrp/", include("apps.mrp.urls")),
+    path("production/", include("apps.production.urls")),
     path("konstruktor/", include("apps.konstruktor.urls")),
     path("maintenance/", include("apps.maintenance.urls")),
     path("dashboard/", include("apps.dashboard.urls")),

@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
-import { RequireAuth, RequirePage } from "@/auth/Guards";
+import { OfficeOnly, RequireAuth, RequirePage } from "@/auth/Guards";
 import { Shell } from "@/components/Shell";
 import { RoleFormPage } from "@/modules/access/RoleFormPage";
 import { RolesListPage } from "@/modules/access/RolesListPage";
@@ -65,6 +65,7 @@ const ProductFormPage = lazy(() => import("@/modules/inventory/ProductFormPage")
 const WarehousesPage = lazy(() => import("@/modules/inventory/WarehousesPage").then((m) => ({ default: m.WarehousesPage })));
 const BomsListPage = lazy(() => import("@/modules/mrp/BomsListPage").then((m) => ({ default: m.BomsListPage })));
 const BomFormPage = lazy(() => import("@/modules/mrp/BomFormPage").then((m) => ({ default: m.BomFormPage })));
+const ShopFloorPage = lazy(() => import("@/modules/production/ShopFloorPage").then((m) => ({ default: m.ShopFloorPage })));
 const MrpPage = lazy(() => import("@/modules/mrp/MrpPage").then((m) => ({ default: m.MrpPage })));
 const ServiceRequestsListPage = lazy(() => import("@/modules/maintenance/RequestsListPage").then((m) => ({ default: m.RequestsListPage })));
 const ServiceRequestFormPage = lazy(() => import("@/modules/maintenance/RequestFormPage").then((m) => ({ default: m.RequestFormPage })));
@@ -96,7 +97,9 @@ export function App() {
       <Route path="/print/accounting/reconciliation" element={<RequireAuth><RequirePage page="accounting_reports"><Later><ReconciliationPrint /></Later></RequirePage></RequireAuth>} />
       <Route path="/print/projects/:id/cut-plan" element={<RequireAuth><RequirePage page="constructions"><Later><CutPlanPrint /></Later></RequirePage></RequireAuth>} />
       <Route path="/print/kassa/orders/:id" element={<RequireAuth><RequirePage page="cash_orders"><Later><CashOrderPrint /></Later></RequirePage></RequireAuth>} />
-      <Route element={<RequireAuth><Shell /></RequireAuth>}>
+      {/* Ish doskasi: the workers' board in its own minimal frame (add-shop-floor); it checks the switch itself */}
+      <Route path="/shop-floor" element={<RequireAuth><Later><ShopFloorPage /></Later></RequireAuth>} />
+      <Route element={<RequireAuth><OfficeOnly><Shell /></OfficeOnly></RequireAuth>}>
         <Route index element={<DashboardPage />} />
 
         <Route path="projects" element={<RequirePage page="projects"><ProjectsListPage /></RequirePage>} />

@@ -26,6 +26,8 @@ class Company(TimeStampedModel):
     vat_code = models.CharField("QQS ro'yxat kodi", max_length=20, blank=True, default="")
     vat_rate = models.DecimalField("QQS stavkasi, %", max_digits=5, decimal_places=2, default=Decimal("12"))
     lock_date = models.DateField("Davr yopilgan sana", null=True, blank=True)
+    # Ish doskasi (add-shop-floor): off = no menu item, the board API refuses, no naryad opens on production
+    shop_floor_enabled = models.BooleanField("Ish doskasi yoqilgan", default=False)
 
     class Meta:
         verbose_name = "Kompaniya"

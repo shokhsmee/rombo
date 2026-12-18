@@ -3,6 +3,12 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- `add-shop-floor` (phase 1): new page **Ish doskasi** (`/shop-floor`, page key `shop_floor`) — a tablet board for
+  production workers. A Loyiha moving to "Ishlab chiqarishda" opens a naryad `NR-00001` (its pieces, one bosqich per
+  Uchastka: Kesish … Qadoqlash); the worker picks the Uchastka, sees its queue by deadline and presses Boshlash /
+  To'xtatish (reason, partial count, brak) / Tugatish; each press is a time log and refreshes every open board over
+  `/ws/live/`. Switch in Sozlamalar → Kompaniya (off by default); "Faqat Ish doskasi" on a user lands them on the
+  board in a minimal frame. New role "Sex ishchisi". Why: the ERP knew nothing between "production" and "ready".
 - Raskroy print: "Chop etish" opens `/print/projects/{id}/cut-plan`, an A4 sheet without the app's menu and header:
   a summary table per profile, then every bar drawn as outlined boxes (SVG) with the lengths, the hatched leftover,
   a tick box for the workshop and, under each bar, which construction each piece is for. Why: the browser print of
