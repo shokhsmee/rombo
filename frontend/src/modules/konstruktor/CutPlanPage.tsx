@@ -28,7 +28,7 @@ export function CutPlanPage() {
       </div>
       <div className="print:hidden">
         <ActionBar>
-          <Button variant="ghost" onClick={() => window.print()}><Printer className="size-4" strokeWidth={1.75} /> Chop etish</Button>
+          <Button variant="ghost" onClick={() => window.open(`/print/projects/${projectId}/cut-plan`, "_blank")}><Printer className="size-4" strokeWidth={1.75} /> Chop etish</Button>
           <span className="text-sm text-muted">Loyihaning barcha konstruksiyalari birga kesiladi — xlist kamroq ketadi.</span>
         </ActionBar>
       </div>

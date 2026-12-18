@@ -3,6 +3,10 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- Raskroy print: "Chop etish" opens `/print/projects/{id}/cut-plan`, an A4 sheet without the app's menu and header:
+  a summary table per profile, then every bar drawn as outlined boxes (SVG) with the lengths, the hatched leftover,
+  a tick box for the workshop and, under each bar, which construction each piece is for. Why: the browser print of
+  the screen page carried the app chrome and lost the piece colours and separators, so the bars were unreadable.
 - `add-profile-offcuts`: Raskroy leftovers can go to stock. Per profile system (Sozlamalar → Profil tizimlari →
   "Qoldiqlar": on/off, shortest length kept) the Raskroy of a Loyiha in production lists leftovers as
   "profile · length × count"; the manager ticks them, sets how many and a name (default the profile name) →

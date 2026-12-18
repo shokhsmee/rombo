@@ -73,6 +73,7 @@ const ServiceMasterFormPage = lazy(() => import("@/modules/maintenance/MasterFor
 const ConstructionEditorPage = lazy(() => import("@/modules/konstruktor/ConstructionEditorPage").then((m) => ({ default: m.ConstructionEditorPage })));
 const DrawingsListPage = lazy(() => import("@/modules/konstruktor/DrawingsListPage").then((m) => ({ default: m.DrawingsListPage })));
 const OffcutsPage = lazy(() => import("@/modules/konstruktor/OffcutsPage").then((m) => ({ default: m.OffcutsPage })));
+const CutPlanPrint = lazy(() => import("@/modules/konstruktor/CutPlanPrint").then((m) => ({ default: m.CutPlanPrint })));
 const CutPlanPage = lazy(() => import("@/modules/konstruktor/CutPlanPage").then((m) => ({ default: m.CutPlanPage })));
 const GuidePage = lazy(() => import("@/modules/guide/GuidePage").then((m) => ({ default: m.GuidePage })));
 const SettingsHomePage = lazy(() => import("@/modules/settings/SettingsHomePage").then((m) => ({ default: m.SettingsHomePage })));
@@ -93,6 +94,7 @@ export function App() {
       <Route path="/print/projects/:id/contract" element={<RequireAuth><RequirePage page="projects"><ContractPrint /></RequirePage></RequireAuth>} />
       <Route path="/print/procurement/orders/:id" element={<RequireAuth><RequirePage page="purchase_orders"><OrderPrint /></RequirePage></RequireAuth>} />
       <Route path="/print/accounting/reconciliation" element={<RequireAuth><RequirePage page="accounting_reports"><Later><ReconciliationPrint /></Later></RequirePage></RequireAuth>} />
+      <Route path="/print/projects/:id/cut-plan" element={<RequireAuth><RequirePage page="constructions"><Later><CutPlanPrint /></Later></RequirePage></RequireAuth>} />
       <Route path="/print/kassa/orders/:id" element={<RequireAuth><RequirePage page="cash_orders"><Later><CashOrderPrint /></Later></RequirePage></RequireAuth>} />
       <Route element={<RequireAuth><Shell /></RequireAuth>}>
         <Route index element={<DashboardPage />} />

@@ -74,6 +74,8 @@ export type CutPlan = {
   item: string; count: number; bar_length: number; total_length: number; waste_pct: number;
   /** stored offcuts sawn / reserved but no piece fits; absent on plans made before offcuts */
   stock_used?: number; stock_unused?: number[];
+  /** saw kerf and end trim of the system, mm (plans made after add-profile-offcuts) */
+  kerf?: number; trim?: number;
   bars: { pieces: EnginePiece[]; used: number; offcut: number; stock?: StockBar }[];
 };
 export type Priced = {
