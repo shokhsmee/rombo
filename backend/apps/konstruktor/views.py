@@ -9,10 +9,12 @@ from apps.access.permissions import page_required
 from apps.access.registry import Action, Pages
 from apps.core.views import ServiceModelViewSet
 from apps.konstruktor import services
-from apps.konstruktor.models import Construction, ProfileSystem
+from apps.konstruktor.models import Construction, OffcutStatus, ProfileSystem
 from apps.konstruktor.serializers import (
     ConstructionSerializer,
     EqualiseSerializer,
+    KeepSerializer,
+    OffcutSerializer,
     PreviewSerializer,
     SystemListSerializer,
     SystemSerializer,
@@ -121,3 +123,65 @@ def project_drawing_view(request, pk):
 def fill_calc_view(request, pk):
     calcs = services.fill_calc(_project(pk), actor=request.user)
     return Response({"calcs": [{"id": c.pk, "title": c.title, "total": str(c.total)} for c in calcs]})
+
+
+class OffcutViewSet(ServiceModelViewSet):
+    """Profil qoldiqlari (add-profile-offcuts): the rack of kept pieces."""
+
+    page_key = Pages.OFFCUTS
+    serializer_class = OffcutSerializer
+    filterset_fields = ["item"]
+    search_fields = ["code", "name", "item__name", "source_project__code", "reserved_for__code"]
+    ordering_fields = ["code", "name", "item__name", "length_mm", "created_at"]
+    ordering = ["item__name", "-length_mm", "id"]
+    permission_action_map = {"write_off": Action.UPDATE, "profiles": Action.VIEW}
+
+    service_create = services.offcut_create
+    service_update = services.offcut_update
+    service_delete = services.offcut_delete
+
+    def get_queryset(self):
+        qs = services.offcuts_qs()
+        status = self.request.query_params.get("status")
+        if status:
+            wanted = [s for s in status.split(",") if s in OffcutStatus.values]
+            qs = qs.filter(status__in=wanted)
+        return qs
+
+    @action(detail=False, methods=["get"])
+    def profiles(self, request):
+        """Profiles a piece may be added for: price-list items cut from bars in some profile system."""
+        return Response(services.offcut_profiles())
+
+    @action(detail=True, methods=["post"], url_path="write-off")
+    def write_off(self, request, pk=None):
+        o = services.offcut_write_off(self.get_object(), actor=request.user)
+        return Response(self.get_serializer(self._reload(o)).data)
+
+
+def _offcut_out(o) -> dict:
+    return OffcutSerializer(services.offcuts_qs().get(pk=o.pk)).data
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS),
+                     page_required(Pages.OFFCUTS, Action.CREATE)])
+def offcuts_keep_view(request, pk):
+    s = KeepSerializer(data=request.data)
+    s.is_valid(raise_exception=True)
+    created = services.offcuts_keep(_project(pk), actor=request.user, rows=s.validated_data["rows"])
+    return Response({"created": [_offcut_out(o) for o in created]}, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS),
+                     page_required(Pages.OFFCUTS, Action.UPDATE)])
+def offcut_reserve_view(request, pk, oid):
+    return Response(_offcut_out(services.offcut_reserve(_project(pk), oid, actor=request.user)))
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS),
+                     page_required(Pages.OFFCUTS, Action.UPDATE)])
+def offcut_release_view(request, pk, oid):
+    return Response(_offcut_out(services.offcut_release(_project(pk), oid, actor=request.user)))

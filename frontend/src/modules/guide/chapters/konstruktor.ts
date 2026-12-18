@@ -191,6 +191,18 @@ export const CHAPTERS: GuideSection[] = [
         ],
       },
       {
+        h: "Profil qoldiqlari",
+        text: "Profil tizimida «Qoldiqlar» yoqilsa, Raskroy xlist oxiridagi qoldiqlarni «L -ka · 1240 mm × 3» ko'rinishida ko'rsatadi. Loyiha «Ishlab chiqarishda» bo'lgach menejer keraklilarini belgilab «Omborga olish» ni bosadi. Keyingi loyihalarning Raskroyida mos qoldiqlar taklif qilinadi.",
+        points: [
+          "Sozlamalar → Profil tizimlari → «Qoldiqlar»: yoqish va eng qisqa uzunlik (masalan 500 mm). O'chiq bo'lsa — hech narsa so'ralmaydi.",
+          "Nomi bo'sh qolsa, profil nomi yoziladi. Har bo'lak o'z kodini oladi (QL-00001).",
+          "Taklif: faqat shu loyihadagi biror detal sig'adigan qoldiqlar. Qisqasi ko'rsatilmaydi.",
+          "«Ishlatish» belgilansa, qoldiq shu loyihaga band bo'ladi va avval undan kesiladi — yangi xlist kamroq hisoblanadi. Hisob-kitobni qayta o'tkazing.",
+          "Chizma oynasida mos qoldiq bo'lsa, «Hisob» ustida eslatma chiqadi — tanlov Raskroyda.",
+          "Ombor → Profil qoldiqlari: barcha bo'laklar, qayerdan va qayerga ketgani; qo'lda qo'shish va hisobdan chiqarish.",
+        ],
+      },
+      {
         h: "Profil tizimi (sozlamalar)",
         text: "Konstruktor qanday hisoblashi profil tizimida yoziladi: profil enlari, zaxiralar, oyna ayirmalari va narx ro'yxatiga bog'lanish. Buni rahbar yoki texnolog bir marta sozlaydi: Sozlamalar → Profil tizimlari.",
         shot: {
@@ -211,6 +223,7 @@ export const CHAPTERS: GuideSection[] = [
       ["«Yangi konstruksiya» tugmasi yo'q.", "Loyiha «Xaridda» yoki undan keyingi bosqichda — chizmalar qulflangan. Yoki sizda konstruksiya yaratish ruxsati yo'q."],
       ["Narx «…» bo'lib turibdi yoki ba'zi detallar narxsiz.", "Profil tizimida bu material narx ro'yxatiga bog'lanmagan. Ogohlantirishda nomi yoziladi — Sozlamalar → Profil tizimlari da bog'lang."],
       ["Bir xil 10 ta deraza bor — 10 marta chizamanmi?", "Yo'q. Bitta chizing va «Soni» ga 10 yozing. Biroz farqli bo'lsa — «Nusxa» bilan ko'paytirib, o'lchamini o'zgartiring."],
+      ["Raskroyda qoldiqni omborga olish tugmasi yo'q.", "Loyiha hali «Ishlab chiqarishda» emas, yoki sizda «Profil qoldiqlari» yaratish ruxsati yo'q. Profil tizimida «Qoldiqlar» yoqilganini ham tekshiring."],
       ["Profil xlistdan uzun degan xato chiqdi.", "Konstruksiyaning bir tomoni 6,5 metrdan uzun — bitta profildan kesib bo'lmaydi. Konstruksiyani ikkiga bo'ling."],
     ],
     to: "/projects",

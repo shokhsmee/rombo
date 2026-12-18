@@ -397,3 +397,22 @@ def test_bad_lambri(spec, message):
     with pytest.raises(EngineError) as e:
         calculate({"w": 1200, "h": 1400, "root": {"split": "v", "sizes": [600, 600], "cells": [FIX, lambri(**spec)]}}, P)
     assert e.value.path == "root.cells.1" and message in e.value.message
+
+
+# ------------------------------------------------------------------ stored offcuts (add-profile-offcuts D6)
+
+
+def test_cut_from_a_stored_offcut_first():
+    pieces = [{"length": x, "label": ""} for x in (3000, 3000, 1800)]
+    assert cut(pieces, bar_length=6500, kerf=5)["count"] == 2  # 3000 + 3000 on one, 1800 opens a second
+    plan = cut(pieces, bar_length=6500, kerf=5, stock=[{"id": 7, "length": 2000, "code": "QL-00007"}])
+    assert plan["count"] == 1 and plan["stock_used"] == 1 and plan["stock_unused"] == []
+    first = plan["bars"][0]
+    assert first["stock"]["id"] == 7 and [p["length"] for p in first["pieces"]] == [1800]
+    assert first["offcut"] == 195  # 2000 − 1800 − kerf
+
+
+def test_unused_offcut_is_reported():
+    plan = cut([{"length": 3000, "label": ""}], bar_length=6500, kerf=5, stock=[{"id": 3, "length": 900}])
+    assert plan["count"] == 1 and plan["stock_used"] == 0 and plan["stock_unused"] == [3]
+    assert all("stock" not in b for b in plan["bars"])

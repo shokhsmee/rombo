@@ -82,6 +82,7 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
         "sash_min_width": "Tabaqa eni, kamida", "sash_max_width": "Tabaqa eni, ko'pi bilan",
         "sash_min_height": "Tabaqa bo'yi, kamida", "sash_max_height": "Tabaqa bo'yi, ko'pi bilan",
         "junk_pct": "Chiqindi %", "default_glass": "Asosiy oyna",
+        "offcuts_enabled": "Qoldiqlarni omborga olish", "offcut_min_mm": "Qoldiq, kamida",
         "needs_check": "Tekshirilmagan", "is_active": "Faol",
     }
     CHATTER_NAME = "Profil tizimi"
@@ -115,6 +116,10 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
                                    validators=[MinValueValidator(ZERO)])
     default_glass = models.ForeignKey("pricing.PriceListItem", null=True, blank=True, on_delete=models.SET_NULL,
                                       related_name="+")
+    # add-profile-offcuts D3: leftovers of the Raskroy at least this long may be kept in stock; off = left as scrap
+    offcuts_enabled = models.BooleanField("Qoldiqlarni omborga olish", default=False)
+    offcut_min_mm = models.DecimalField("Qoldiq, kamida, mm", max_digits=7, decimal_places=1, default=Decimal("500"),
+                                        validators=[MinValueValidator(Decimal("1"))])
     needs_check = models.BooleanField("Sex tasdiqlamagan", default=True)
     is_active = models.BooleanField(default=True)
     notes = models.TextField(blank=True, default="")
@@ -176,3 +181,38 @@ class Construction(AuditModel, SoftDeleteModel):
 
     def __str__(self):
         return self.code or f"KS #{self.pk}"
+
+
+class OffcutStatus(models.TextChoices):
+    FREE = "free", "Bo'sh"
+    RESERVED = "reserved", "Band"
+    USED = "used", "Ishlatilgan"
+    WRITTEN_OFF = "written_off", "Hisobdan chiqarilgan"
+
+
+class Offcut(AuditModel, SoftDeleteModel):
+    """One stored piece of profile left over from a Raskroy (QL-00001), add-profile-offcuts D2.
+
+    The status is derived (D5): written off → reserved for a Loyiha in production or later = used,
+    for a cancelled one = free again, otherwise reserved → free."""
+
+    code = models.CharField(max_length=20, unique=True, null=True, editable=False)
+    item = models.ForeignKey("pricing.PriceListItem", on_delete=models.PROTECT, related_name="+",
+                             verbose_name="Profil")
+    name = models.CharField("Nomi", max_length=200)
+    length_mm = models.DecimalField("Uzunligi, mm", max_digits=7, decimal_places=1,
+                                    validators=[MinValueValidator(Decimal("1"))])
+    source_project = models.ForeignKey("projects.Project", null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name="+", verbose_name="Qaysi loyihadan")
+    reserved_for = models.ForeignKey("projects.Project", null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name="+", verbose_name="Qaysi loyihaga")
+    written_off_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["item_id", "length_mm", "id"]
+        verbose_name = "Profil qoldig'i"
+        verbose_name_plural = "Profil qoldiqlari"
+
+    def __str__(self):
+        return self.code or f"QL #{self.pk}"

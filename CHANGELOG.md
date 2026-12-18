@@ -3,6 +3,13 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- `add-profile-offcuts`: Raskroy leftovers can go to stock. Per profile system (Sozlamalar → Profil tizimlari →
+  "Qoldiqlar": on/off, shortest length kept) the Raskroy of a Loyiha in production lists leftovers as
+  "profile · length × count"; the manager ticks them, sets how many and a name (default the profile name) →
+  "Omborga olish" (QL-00001 per piece). A later Loyiha's Raskroy offers free offcuts of its profiles that at least one
+  of its pieces fits (shorter ones are not shown); "Ishlatish" reserves one and the cut saws from it first, so fewer
+  new bars are priced. The editor shows a hint only. New page Ombor → "Profil qoldiqlari" (page key `offcuts`).
+  Why: kept pieces were on the rack but unknown to the program, so new bars were bought for short parts.
 - `add-section-sizes-and-lambri`: the selected cell's panel has "Eni" / "Bo'yi" inputs (mm, to the impost axis);
   the neighbour on the side picked gives way, or the frame size changes when no split crosses the cell. A lambri
   cell carries its strip (lamel) width 50–600 mm and direction (yotiq / tik): the engine counts strips, their

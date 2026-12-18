@@ -28,6 +28,7 @@ import {
   Package,
   PackageCheck,
   PhoneCall,
+  Recycle,
   Receipt,
   Send,
   ShieldCheck,
@@ -103,6 +104,7 @@ export const NAV: NavGroup[] = [
       { page: "stock", label: "Qoldiqlar", to: "/inventory/stock", icon: Boxes },
       { page: "products", label: "Mahsulotlar", to: "/inventory/products", icon: Package },
       { page: "warehouses", label: "Omborlar", to: "/inventory/warehouses", icon: Warehouse },
+      { page: "offcuts", label: "Profil qoldiqlari", to: "/inventory/offcuts", icon: Recycle },
     ],
   },
   {

@@ -114,7 +114,7 @@ def construction_need(project) -> dict[int, Decimal] | None:
     if not project.constructions.filter(deleted_at__isnull=True).exists():
         return None
     try:
-        lines = konstruktor.project_summary(project)["lines"]
+        lines = konstruktor.project_price_lines(project)["lines"]
     except DomainError:
         return {}
     products = {p.price_item_id: p for p in Product.objects.filter(price_item_id__in=[ln["item_id"] for ln in lines])}

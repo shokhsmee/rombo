@@ -19,6 +19,7 @@ type ItemRow = { role: string; price_list_item: number | null; factor: string; r
 type Values = Record<ParamKey | LimitKey, string> & {
   name: string; price_list_id: number | null; product_type_id: number | null; bar_length_mm: string; kerf_mm: string;
   trim_mm: string; junk_pct: string; default_glass_id: number | null; needs_check: boolean; is_active: boolean; notes: string;
+  offcuts_enabled: boolean; offcut_min_mm: string;
   items: ItemRow[];
 };
 
@@ -27,7 +28,7 @@ const EMPTY: Values = {
   frame_width: "60", mullion_width: "80", sash_width: "76", weld_allowance: "3", mullion_allowance: "6", sash_overlap: "8",
   glass_deduction_fixed: "10", glass_deduction_sash: "10", bead_allowance: "0", slide_overlap: "0",
   shtulp_gap: "0", shtulp_deduction: "0", sash_min_width: "0", sash_max_width: "0", sash_min_height: "0", sash_max_height: "0",
-  default_glass_id: null, needs_check: true, is_active: true, notes: "", items: [],
+  default_glass_id: null, needs_check: true, is_active: true, notes: "", offcuts_enabled: false, offcut_min_mm: "500", items: [],
 };
 
 const PARAM_INFO: Record<ParamKey, { label: string; hint: string }> = {
@@ -74,6 +75,7 @@ export function ProfileSystemFormPage() {
       bar_length_mm: String(Number(r.bar_length_mm)), kerf_mm: String(Number(r.kerf_mm)), trim_mm: String(Number(r.trim_mm)),
       junk_pct: String(Number(r.junk_pct)), default_glass_id: r.default_glass_id, needs_check: r.needs_check,
       is_active: r.is_active, notes: r.notes,
+      offcuts_enabled: r.offcuts_enabled, offcut_min_mm: String(Number(r.offcut_min_mm)),
       items: r.items.map((i) => ({ role: i.role, price_list_item: i.price_list_item, factor: String(Number(i.factor)), round_up: i.round_up })),
     }),
     validate: {
@@ -95,6 +97,7 @@ export function ProfileSystemFormPage() {
     const data = {
       ...v, ...Object.fromEntries(NUMBERS.map((k) => [k, num(v[k])])),
       bar_length_mm: num(v.bar_length_mm), kerf_mm: num(v.kerf_mm), trim_mm: num(v.trim_mm), junk_pct: num(v.junk_pct),
+      offcut_min_mm: num(v.offcut_min_mm),
       items: v.items.map((r) => ({ ...r, factor: num(r.factor) })),
     };
     save.mutate({ id, data }, {
@@ -148,6 +151,15 @@ export function ProfileSystemFormPage() {
               <Row label="Arra qalinligi" error={form.errors.kerf_mm}><Mm {...form.text("kerf_mm")} /></Row>
               <Row label="Uch kesimi" error={form.errors.trim_mm}><Mm {...form.text("trim_mm")} hint="Har xlist uchidan tashlanadi" /></Row>
               <Row label="Chiqindi, %" error={form.errors.junk_pct}><Mm {...form.text("junk_pct")} unit="%" hint="Metrli mollarga (rezina) qo'shiladi" /></Row>
+            </FieldGrid>
+
+            <FieldGrid title="Qoldiqlar">
+              <Row label="Omborga olish" error={form.errors.offcuts_enabled}>
+                <Toggle label={v.offcuts_enabled ? "Raskroyda so'raladi" : "O'chiq — qoldiqlar tashlanadi"} checked={v.offcuts_enabled} onChange={(x) => form.set("offcuts_enabled", x)} />
+              </Row>
+              {v.offcuts_enabled && (
+                <Row label="Qoldiq, kamida" error={form.errors.offcut_min_mm}><Mm {...form.text("offcut_min_mm")} hint="Bundan qisqasi so'ralmaydi" /></Row>
+              )}
             </FieldGrid>
 
             <div className="grid gap-3">

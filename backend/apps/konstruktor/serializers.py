@@ -1,7 +1,15 @@
 from rest_framework import serializers
 
 from apps.konstruktor.engine import EQUALISE_BY
-from apps.konstruktor.models import Construction, ProfileSystem, ProfileSystemItem, Role, role_unit
+from apps.konstruktor.models import (
+    Construction,
+    Offcut,
+    OffcutStatus,
+    ProfileSystem,
+    ProfileSystemItem,
+    Role,
+    role_unit,
+)
 from apps.pricing.models import PriceList, PriceListItem
 from apps.projects.models import Project
 from apps.references.models import RefItem, RefKind
@@ -54,7 +62,7 @@ class SystemSerializer(SystemListSerializer):
                   "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance", "sash_overlap",
                   "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "slide_overlap", "shtulp_gap",
                   "shtulp_deduction", "sash_min_width", "sash_max_width", "sash_min_height", "sash_max_height", "junk_pct",
-                  "default_glass_id", "notes", "items", "updated_at"]
+                  "default_glass_id", "offcuts_enabled", "offcut_min_mm", "notes", "items", "updated_at"]
         extra_kwargs = {f: {"min_value": 0} for f in (
             "kerf_mm", "trim_mm", "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance",
             "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
@@ -105,3 +113,40 @@ class EqualiseSerializer(serializers.Serializer):
 
 def role_choices() -> list[dict]:
     return [{"value": r.value, "label": r.label, "unit": role_unit(r.value)} for r in Role]
+
+
+class OffcutSerializer(serializers.ModelSerializer):
+    item_id = serializers.PrimaryKeyRelatedField(source="item", queryset=PriceListItem.objects.all())
+    item_name = serializers.CharField(source="item.name", read_only=True)
+    name = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    length_mm = serializers.DecimalField(max_digits=7, decimal_places=1, min_value=1)
+    status = serializers.ChoiceField(choices=OffcutStatus.choices, read_only=True)
+    source_project = serializers.SerializerMethodField()
+    reserved_for = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Offcut
+        fields = ["id", "code", "item_id", "item_name", "name", "length_mm", "status", "source_project",
+                  "reserved_for", "written_off_at", "notes", "created_at", "updated_at"]
+        read_only_fields = ["written_off_at"]
+
+    @staticmethod
+    def _project(p) -> dict | None:
+        return {"id": p.pk, "code": p.code, "name": p.name} if p is not None else None
+
+    def get_source_project(self, obj) -> dict | None:
+        return self._project(obj.source_project)
+
+    def get_reserved_for(self, obj) -> dict | None:
+        return self._project(obj.reserved_for)
+
+
+class KeepRowSerializer(serializers.Serializer):
+    item = serializers.IntegerField()
+    length_mm = serializers.IntegerField(min_value=1)
+    qty = serializers.IntegerField(min_value=1, max_value=999)
+    name = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class KeepSerializer(serializers.Serializer):
+    rows = KeepRowSerializer(many=True)

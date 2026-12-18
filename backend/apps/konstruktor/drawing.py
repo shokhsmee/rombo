@@ -876,7 +876,9 @@ def _data_story(data: SheetData) -> list:
     story.append(Paragraph("Profillar — nechta xlist kerak", h2))
     story.append(_table(
         ["Profil", "Xlist, m", "Soni, dona", "Detallar jami, m", "Chiqindi"],
-        [[p["item"], num(p["bar_length"] / 1000), str(p["count"]), f"{p['total_length'] / 1000:.2f}", f"{num(p['waste_pct'], 1)}%"]
+        [[p["item"], num(p["bar_length"] / 1000),
+          str(p["count"]) + (f" + {p['stock_used']} qoldiq" if p.get("stock_used") else ""),
+          f"{p['total_length'] / 1000:.2f}", f"{num(p['waste_pct'], 1)}%"]
          for p in plans] + [[u["label"], "—", "—", num(float(u["qty"])), "—"] for u in missing],
         [86, 22, 26, 34, 22], {1, 2, 3, 4}, {2}))
     if missing:

@@ -375,7 +375,7 @@ export function ConstructionEditorPage() {
             )}
           </Panel>
 
-          <ResultPanel preview={result} busy={preview.isPending} currency={currency} />
+          <ResultPanel preview={result} busy={preview.isPending} currency={currency} projectId={projectId} />
 
           <Panel title="Konstruksiya">
             <fieldset disabled={!editable} className="grid gap-3">
