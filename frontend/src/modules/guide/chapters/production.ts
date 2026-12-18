@@ -281,6 +281,16 @@ export const CHAPTERS: GuideSection[] = [
         ],
         tip: "Oxirgi uchastka tugatganda naryad «Tayyor» bo'ladi va loyiha tarixida yoziladi. Loyiha holatini o'zgartirish hozircha qo'lda.",
       },
+      {
+        h: "Soat, buyumlar, chizma",
+        points: [
+          "Kartochkadagi soat — shu bosqichga ketgan jami vaqt (ikki ishchi 10 daqiqadan = 20 daqiqa). «Boshlash»da yuradi, «To'xtatish»da to'xtaydi; «siz» — sizning hozirgi ishingiz.",
+          "Buyumlar 1, 2, 3… — Konstruktorda chizilgan konstruksiyalar (yo'q bo'lsa, loyiha qatorlari). «To'xtatish» va «Tugatish»da har biriga alohida son yoziladi.",
+          "«Chizma» yoki buyum raqami — chizma o'lchamlari bilan, PDF va loyihaga yuklangan fayllar. Ishchiga «Loyihalar» ruxsati kerak emas, narxlar ko'rinmaydi.",
+          "«Ko'rsatma» — uchastkada ishni qanday qilish: matn va PDF / rasm. Usta (Ish doskasida «yaratish» ruxsati bor) shu yerda yozadi va fayl qo'shadi.",
+          "Tepadagi «Yordam» — yangi ishchi uchun tugmalar haqida qisqa tushuntirish.",
+        ],
+      },
     ],
   },
 ];

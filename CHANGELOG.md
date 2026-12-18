@@ -3,6 +3,16 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- `add-shop-floor-timer-items-docs`: Ish doskasi, like Odoo's Shop Floor. **Timer**: each card shows the time spent on
+  the bosqich (worker-seconds of closed time logs, `Operation.seconds_spent`) plus the running stretches, ticking each
+  second from the server's clock; "siz" = the worker's own stretch; the Umumiy matrix shows it per cell. **Items**:
+  a naryad holds items 1…n (the Loyiha's Konstruktor constructions, else its item lines); every bosqich counts per item,
+  To'xtatish / Tugatish take per-item counts (without them the totals fill items in order), the card shows chips
+  "1 · Oshxona 0/2". **Documents**: "Chizma" draws the item (Konstruktor drawing, PDF) and lists the Loyiha's files
+  through `/production/work-orders/{id}/docs|drawing|files/` (a worker needs no Loyiha right; no prices);
+  "Ko'rsatma" = the Uchastka's instructions (text + PDF / photos), written on the board by `shop_floor` create;
+  "Yordam" explains the buttons. Old naryads get items and time by migration 0004. `add-shop-floor` archived.
+  Why: the user asked for a timer, an item picker (1, 2, 3, 4) and worksheet-style documentation on the board.
 - `add-quote-sheet-lines` (Part A): the konstruktor now counts the quote sheet's lines that it used to leave to hand —
   roles **Burchaklar (yolka)** (4 per frame and per sash), **O'rta rezina** (opening perimeter, m), **Armatura**
   (steel inside frame/sash/impost/shtulp, cut in the Raskroy, system value «Armatura ayirmasi»), **Eshik imposti**

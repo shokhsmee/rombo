@@ -30,6 +30,8 @@ export type RefShort = { id: number; name: string };
 export type ProjectItem = { id?: number; product_type: RefShort; product_type_id: number; area_m2: string; quantity: number };
 
 export type ProjectFile = { id: number; name: string; size: number; created_at: string; uploaded_by: string };
+/** What the viewer needs of any stored file. */
+export type FileRef = { id: number; name: string };
 
 export type Project = ProjectListItem & {
   client_id: number;
@@ -165,7 +167,7 @@ export function useProjectFiles(projectId: number) {
 }
 
 /** Files are behind auth, so download through axios and hand the browser a blob. */
-export async function downloadProjectFile(projectId: number, f: ProjectFile) {
+export async function downloadProjectFile(projectId: number, f: FileRef) {
   const { data } = await api.get<Blob>(`/projects/${projectId}/files/${f.id}/`, { responseType: "blob" });
   const url = URL.createObjectURL(data);
   const a = document.createElement("a");
@@ -176,7 +178,7 @@ export async function downloadProjectFile(projectId: number, f: ProjectFile) {
 }
 
 /** The file as a blob URL for the viewer (images, PDF). The caller revokes it. */
-export async function projectFileUrl(projectId: number, f: ProjectFile): Promise<string> {
+export async function projectFileUrl(projectId: number, f: FileRef): Promise<string> {
   const { data } = await api.get<Blob>(`/projects/${projectId}/files/${f.id}/`, { responseType: "blob" });
   const type = data.type && data.type !== "application/octet-stream" ? data.type : mimeOf(f.name);
   return URL.createObjectURL(type === data.type ? data : new Blob([data], { type }));

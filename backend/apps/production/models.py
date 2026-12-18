@@ -1,6 +1,9 @@
 """Ish doskasi (add-shop-floor): Uchastkalar (workstations), Naryadlar (work orders, one per Loyiha), their
-Bosqichlar (operations, one per Uchastka) and the workers' time logs. Writes only in services.py."""
+Bosqichlar (operations, one per Uchastka) and the workers' time logs. Items, per-item counts, the timer
+and the Uchastka's instructions: add-shop-floor-timer-items-docs.
+Writes only in services.py."""
 
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -13,11 +16,35 @@ class Workstation(AuditModel, SoftDeleteModel):
     name = models.CharField("Nomi", max_length=100)
     sort_order = models.PositiveSmallIntegerField("Tartib", default=0)
     is_active = models.BooleanField("Faol", default=True, db_index=True)
+    instructions = models.TextField("Ko'rsatma", blank=True, default="")
 
     class Meta:
         ordering = ["sort_order", "id"]
         verbose_name = "Uchastka"
         verbose_name_plural = "Uchastkalar"
+
+    def __str__(self):
+        return self.name
+
+
+def station_file_path(instance, filename: str) -> str:
+    return f"production/stations/{instance.workstation_id}/{filename}"
+
+
+class WorkstationFile(models.Model):
+    """A PDF or photo of the Uchastka's instructions (how to cut, weld…). Downloaded only through the API."""
+
+    workstation = models.ForeignKey(Workstation, on_delete=models.CASCADE, related_name="files")
+    file = models.FileField(upload_to=station_file_path, max_length=300)
+    name = models.CharField(max_length=200)
+    size = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
 
     def __str__(self):
         return self.name
@@ -59,6 +86,27 @@ class WorkOrder(AuditModel, SoftDeleteModel):
         return self.code or f"NR #{self.pk}"
 
 
+class WorkOrderItem(models.Model):
+    """Item 1…n of a naryad, written when it opens (design D2): a Konstruktor construction, else an
+    item line."""
+
+    work_order = models.ForeignKey(WorkOrder, on_delete=models.CASCADE, related_name="items")
+    no = models.PositiveSmallIntegerField()
+    label = models.CharField(max_length=200)
+    size_label = models.CharField(max_length=60, blank=True, default="")
+    qty = models.PositiveIntegerField(validators=[MinValueValidator(1)])
+    construction = models.ForeignKey(
+        "konstruktor.Construction", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        ordering = ["work_order_id", "no"]
+        constraints = [models.UniqueConstraint(fields=["work_order", "no"], name="workorderitem_unique_no")]
+
+    def __str__(self):
+        return f"{self.no}. {self.label} × {self.qty}"
+
+
 class OperationStatus(models.TextChoices):
     PENDING = "pending", "Navbatda"
     RUNNING = "running", "Jarayonda"
@@ -78,6 +126,7 @@ class Operation(models.Model):
     qty_planned = models.PositiveIntegerField()
     qty_done = models.PositiveIntegerField(default=0)
     qty_scrap = models.PositiveIntegerField(default=0)
+    seconds_spent = models.PositiveIntegerField(default=0)  # worker-seconds of closed time logs (design D1)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
@@ -93,6 +142,28 @@ class Operation(models.Model):
     @property
     def qty_left(self) -> int:
         return max(self.qty_planned - self.qty_done - self.qty_scrap, 0)
+
+
+class OperationItem(models.Model):
+    """One item's count on one bosqich (design D3). The bosqich's own counts are their sums."""
+
+    operation = models.ForeignKey(Operation, on_delete=models.CASCADE, related_name="item_counts")
+    item = models.ForeignKey(WorkOrderItem, on_delete=models.CASCADE, related_name="+")
+    qty_done = models.PositiveIntegerField(default=0)
+    qty_scrap = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["operation_id", "item__no"]
+        constraints = [
+            models.UniqueConstraint(fields=["operation", "item"], name="operationitem_unique_item")
+        ]
+
+    def __str__(self):
+        return f"{self.operation_id} · {self.item_id}"
+
+    @property
+    def qty_left(self) -> int:
+        return max(self.item.qty - self.qty_done - self.qty_scrap, 0)
 
 
 class PauseReason(models.TextChoices):
@@ -114,6 +185,9 @@ class TimeLog(models.Model):
     qty_scrap = models.PositiveIntegerField(default=0)
     pause_reason = models.CharField(max_length=20, choices=PauseReason.choices, blank=True, default="")
     note = models.CharField(max_length=200, blank=True, default="")
+    items = models.JSONField(
+        default=list, blank=True
+    )  # [{"item": id, "qty_done": n, "qty_scrap": n}] of the press
 
     class Meta:
         ordering = ["-started_at", "-id"]

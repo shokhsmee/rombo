@@ -1,8 +1,13 @@
 """Ish doskasi API (add-shop-floor). Board and buttons need the company switch on (design D1);
 Uchastkalar can be set up before it is."""
 
+from django.http import FileResponse, HttpResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import mixins, viewsets
+from rest_framework import status as http
 from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.exceptions import NotFound
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
@@ -10,13 +15,15 @@ from apps.access.permissions import PagePermission, page_required
 from apps.access.registry import Action, Pages
 from apps.core.views import ServiceModelViewSet
 from apps.production import selectors, services
-from apps.production.models import Operation, WorkOrder, Workstation
+from apps.production.models import Operation, WorkOrder, Workstation, WorkstationFile
 from apps.production.serializers import (
     CandidateSerializer,
     FinishSerializer,
     OperationSerializer,
     PauseSerializer,
+    UploadSerializer,
     WorkOrderSerializer,
+    WorkstationFileSerializer,
     WorkstationSerializer,
 )
 
@@ -51,11 +58,44 @@ class WorkstationViewSet(ServiceModelViewSet):
     queryset = Workstation.objects.all()
     pagination_class = None
     http_method_names = ["get", "post", "patch", "delete"]
-    permission_action_map = {"partial_update": Action.CREATE, "update": Action.CREATE}
+    permission_action_map = {
+        "partial_update": Action.CREATE,
+        "update": Action.CREATE,
+        "files": Action.VIEW,
+        "upload_file": Action.CREATE,
+        "download_file": Action.VIEW,
+        "delete_file": Action.CREATE,
+    }
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     service_create = services.workstation_create
     service_update = services.workstation_update
     service_delete = services.workstation_delete
+
+    # instructions: PDF / photos of the Uchastka (add-shop-floor-timer-items-docs D4)
+    @action(detail=True, methods=["get"])
+    def files(self, request, pk=None):
+        return Response(WorkstationFileSerializer(self.get_object().files.all(), many=True).data)
+
+    @files.mapping.post
+    def upload_file(self, request, pk=None):
+        s = UploadSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        f = services.workstation_file_add(
+            self.get_object(), actor=request.user, upload=s.validated_data["file"]
+        )
+        return Response(WorkstationFileSerializer(f).data, status=http.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path=r"files/(?P<file_id>\d+)")
+    def download_file(self, request, pk=None, file_id=None):
+        f = get_object_or_404(WorkstationFile, pk=file_id, workstation=self.get_object())
+        return FileResponse(f.file.open("rb"), as_attachment=True, filename=f.name)
+
+    @download_file.mapping.delete
+    def delete_file(self, request, pk=None, file_id=None):
+        f = get_object_or_404(WorkstationFile, pk=file_id, workstation=self.get_object())
+        services.workstation_file_delete(f, actor=request.user)
+        return Response(status=http.HTTP_204_NO_CONTENT)
 
 
 class WorkOrderViewSet(ServiceModelViewSet):
@@ -76,6 +116,35 @@ class WorkOrderViewSet(ServiceModelViewSet):
     @action(detail=False, methods=["get"])
     def candidates(self, request):
         return Response(CandidateSerializer(selectors.candidates(), many=True).data)
+
+    # the order's documents on the card: a worker needs only `shop_floor` view
+    # (add-shop-floor-timer-items-docs D4)
+    @action(detail=True, methods=["get"])
+    def docs(self, request, pk=None):
+        return Response(selectors.work_order_docs(self.get_object()))
+
+    @action(detail=True, methods=["get"])
+    def drawing(self, request, pk=None):
+        """The Chizma PDF of the naryad's constructions, or of one item (?item=<id>)."""
+        from apps.konstruktor.services import drawing_pdf
+
+        wo = self.get_object()
+        cid = None
+        raw = request.query_params.get("item")
+        if raw:
+            it = wo.items.filter(pk=int(raw) if raw.isdecimal() else 0).first()
+            if it is None or it.construction_id is None:
+                raise NotFound("Bu buyumning chizmasi yo'q")
+            cid = it.construction_id
+        name, pdf = drawing_pdf(wo.project, construction_id=cid, dims="all")
+        resp = HttpResponse(pdf, content_type="application/pdf")
+        resp["Content-Disposition"] = f'attachment; filename="{name}"'
+        return resp
+
+    @action(detail=True, methods=["get"], url_path=r"files/(?P<file_id>\d+)")
+    def project_file(self, request, pk=None, file_id=None):
+        f = get_object_or_404(self.get_object().project.files.all(), pk=file_id)
+        return FileResponse(f.file.open("rb"), as_attachment=True, filename=f.name)
 
 
 class OperationViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
