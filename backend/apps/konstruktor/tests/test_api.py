@@ -397,3 +397,46 @@ def test_handle_height_is_of_the_saved_sash(admin):
     plan = Plan(item)
     assert plan.sash_height(plan.layout.framed[0]["first"]) == 1296
     assert sash_rows([item])[0][5] == "o'rtada (648)"
+
+
+# ------------------------------------------------------------------ lambri strips (add-section-sizes-and-lambri)
+
+LAMBRI_DOOR = {"w": 1000, "h": 2100, "root": {"split": "h", "sizes": [1340, 760], "cells": [
+    {"fill": "glass"}, {"fill": "lambri", "lambri": {"width": 100, "dir": "h"}}]}}
+
+
+def test_lambri_strips_are_stored_priced_and_printed(admin):
+    from apps.konstruktor.drawing import Item, glass_rows, lambri_rows
+    from apps.konstruktor.engine import Params
+
+    s = _system(admin)
+    p = _project(admin)
+    c = _construction(admin, p["id"], design=LAMBRI_DOOR, count=3)
+    strips = c["result"]["fills"][0]["lambri"]
+    # Rombo Termo 65 (38 mm frame and impost): the lower cell is 1000 − 2 × 38 wide, 760 − 38 − 19 high
+    assert strips == {"width": 100, "dir": "h", "strips": 8, "length": 924, "last": 3}
+    assert c["design"]["root"]["cells"][1]["lambri"] == {"width": 100, "dir": "h"}  # saved as typed
+    assert c["result"]["counts"]["lambri_strips"] == 8 and c["result"]["lengths_m"]["lambri"] == 7.392
+
+    # the roles price them: pieces × factor, metres with the system's junk %
+    items = [{k: i[k] for k in ("role", "price_list_item", "factor", "round_up")} for i in s["items"]]
+    pcs = next(i["price_list_item"] for i in s["items"] if i["role"] == "mullion_ends")
+    items += [{"role": "lambri_strips", "price_list_item": pcs}, {"role": "lambri", "price_list_item": pcs, "factor": "0"}]
+    assert admin.patch(f"{K}/systems/{s['id']}/", {"items": items}, format="json").status_code == 200
+    out = admin.post(f"{K}/constructions/preview/", {"system_id": s["id"], "design": LAMBRI_DOOR, "count": 3},
+                     format="json").json()
+    line = next(ln for ln in out["lines"] if ln["item_id"] == pcs)
+    assert "Lambri lamellari (dona)" in line["from"] and Decimal(line["qty"]) >= 24
+
+    item = Item(code=c["code"], name="", count=3, system="", design=c["design"], result=c["result"], params=Params())
+    assert lambri_rows([item]) == [[c["code"], "2", "100", "yotiq", "924", "24", "3"]]
+    assert any(r[2] == "Lambri 100 mm, yotiq" for r in glass_rows([item], {}))
+    r = admin.get(f"{K}/projects/{p['id']}/drawing/")
+    assert r.status_code == 200 and r.content.startswith(b"%PDF")
+
+
+def test_bad_lambri_width_names_the_cell(admin):
+    bad = {**LAMBRI_DOOR, "root": {**LAMBRI_DOOR["root"], "cells": [{"fill": "glass"}, {"fill": "lambri", "lambri": {"width": 20}}]}}
+    r = admin.post(f"{K}/constructions/preview/", {"system_id": _system(admin)["id"], "design": bad}, format="json")
+    assert r.status_code == 400
+    assert r.json()["error"] == {**r.json()["error"], "field": "design.root.cells.1", "message": "Lambri eni 50–600 mm bo'lsin"}

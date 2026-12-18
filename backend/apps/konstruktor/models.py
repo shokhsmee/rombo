@@ -41,6 +41,8 @@ class Role(models.TextChoices):
     AREA = "area_m2", "Konstruksiya maydoni"
     PANEL = "panel_m2", "Panel maydoni"
     LAMBRI = "lambri_m2", "Lambri maydoni"
+    LAMBRI_STRIPS = "lambri_strips", "Lambri lamellari (dona)"
+    LAMBRI_LENGTH = "lambri", "Lambri lamellari uzunligi"
     CONSTRUCTIONS = "constructions", "Har konstruksiyaga"
     SASH_ANY = "sash_count", "Har tabaqaga"
     TURN = "turn", "Burilma tabaqa"
@@ -57,7 +59,7 @@ class Role(models.TextChoices):
 
 BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.SHTULP,
              Role.BEAD}
-LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RAIL}
+LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RAIL, Role.LAMBRI_LENGTH}
 AREA_ROLES = {Role.AREA, Role.PANEL, Role.LAMBRI}
 ROLE_UNIT = {**{r: Unit.BARS for r in BAR_ROLES}, **{r: Unit.M for r in LENGTH_ROLES},
              **{r: Unit.M2 for r in AREA_ROLES}}

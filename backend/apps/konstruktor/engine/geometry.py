@@ -21,10 +21,14 @@ Schema 2 (adopt-profstroy-builder D1) adds, all optional, so a schema 1 document
   measured over the whole cell. No sash inside a sash, no imposts inside a sliding one.
 * `sash.handle` {"at": "middle" | mm from the sash bottom}, `sash.out` (opens outwards), `sash.net` (mosquito net).
 * `dividers` of a split: "impost" (default) or "shtulp" for each gap between its parts.
+
+add-section-sizes-and-lambri adds, optional: `lambri` {"width": mm, "dir": "h" | "v"} on a lambri leaf — the strip
+(lamel) width and whether the strips lie (h) or stand (v). Without it a lambri cell is 100 mm strips lying.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 MIN_SIZE, MAX_SIZE = 300, 6000  # outer size, mm
@@ -35,6 +39,8 @@ SLIDES = ("center", "left", "right")  # where the panels open from / to
 MIN_PANELS, MAX_PANELS = 2, 8
 HINGES = ("left", "right", "top", "bottom")
 DIVIDERS = ("impost", "shtulp")
+LAMBRI_DIRS = ("h", "v")
+LAMBRI_WIDTH, MIN_LAMBRI, MAX_LAMBRI = 100, 50, 600  # strip width, mm
 SIDE_HUNG = ("turn", "tilt_turn", "door")  # hinges on the left or right: these can meet at a shtulp
 SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik",
               "sliding": "Razdvijnoy"}
@@ -145,6 +151,8 @@ def _check_cell(cell: dict, w: float, h: float, path: str, in_sash: bool = False
     if split is None:
         if cell.get("fill", "glass") not in FILLS:
             raise EngineError("To'ldirish turi noto'g'ri", path)
+        if cell.get("fill") == "lambri":
+            _check_lambri(cell.get("lambri"), path)
         return
     if split not in ("v", "h"):
         raise EngineError("Bo'lish yo'nalishi noto'g'ri", path)
@@ -198,6 +206,27 @@ def _check_dividers(cell: dict, path: str) -> None:
                 raise EngineError(f"Shtulpda luplar tashqi tomonda bo'lsin: {where}", f"{path}.cells.{k}")
 
 
+def _check_lambri(lambri, path: str) -> None:
+    if lambri is None:
+        return
+    if not isinstance(lambri, dict) or lambri.get("dir", "h") not in LAMBRI_DIRS:
+        raise EngineError("Lambri yo'nalishi noto'g'ri", path)
+    width = _num(lambri.get("width", LAMBRI_WIDTH), path, "Lambri eni")
+    if not MIN_LAMBRI <= width <= MAX_LAMBRI:
+        raise EngineError(f"Lambri eni {MIN_LAMBRI}–{MAX_LAMBRI} mm bo'lsin", path)
+
+
+def lambri_strips(lambri: dict | None, w: float, h: float) -> dict:
+    """Strips that fill a w × h lambri filling: {width, dir, strips, length, last}. `last` is the width the last strip
+    is cut to (= width when they fit exactly)."""
+    lambri = lambri or {}
+    width, direction = float(lambri.get("width", LAMBRI_WIDTH)), lambri.get("dir", "h")
+    along, across = (w, h) if direction == "h" else (h, w)
+    strips = max(1, math.ceil(across / width - 1e-6))
+    return {"width": _r(width), "dir": direction, "strips": strips, "length": _r(along),
+            "last": _r(across - (strips - 1) * width)}
+
+
 def _check_sliding(sash: dict, w: float, path: str) -> None:
     n = sash.get("panels")
     if isinstance(n, bool) or not isinstance(n, int) or not MIN_PANELS <= n <= MAX_PANELS:
@@ -228,7 +257,8 @@ def calculate(design: dict, p: Params) -> Result:
     counts = dict.fromkeys(("constructions", "sash", "turn", "tilt", "tilt_turn", "door", "sliding", "mullion",
                             "mullion_ends", "glass_units", "shtulp", "net"), 0.0)
     counts["constructions"] = 1
-    lengths = dict.fromkeys(("rubber_glass", "rubber_sash", "rubber_frame", "mullion", "rail"), 0.0)
+    counts["lambri_strips"] = 0
+    lengths = dict.fromkeys(("rubber_glass", "rubber_sash", "rubber_frame", "mullion", "rail", "lambri"), 0.0)
     lengths["rubber_frame"] = 2 * (w + h - 4 * p.frame_width) / 1000
     res.counts, res.lengths_m = counts, lengths
     _walk(root, 0, 0, w, h, (p.frame_width,) * 4, "root", p, res)
@@ -317,12 +347,22 @@ def _walk(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size: list
         info["glass"] = [_r(pw), _r(ph)]
     else:
         m2 = round(gw * gh / 1_000_000, 4)
-        res.fills.append({"cell": n, "fill": fill, "w": _r(gw), "h": _r(gh), "m2": m2})
+        res.fills.append(_fill_row(cell, {"cell": n, "fill": fill, "w": _r(gw), "h": _r(gh), "m2": m2}, gw, gh, res))
     # beads hold the filling on all four sides of the opening it sits in
     ba = p.bead_allowance
     res.pieces += [Piece("bead", gw + ba, f"Shtapik {n} — gorizontal"), Piece("bead", gw + ba, f"Shtapik {n} — gorizontal"),
                    Piece("bead", gh + ba, f"Shtapik {n} — vertikal"), Piece("bead", gh + ba, f"Shtapik {n} — vertikal")]
     res.cells.append(info)
+
+
+def _fill_row(cell: dict, row: dict, w: float, h: float, res: Result) -> dict:
+    """A panel or lambri filling; lambri gets its strips, counted into the totals."""
+    if row["fill"] != "lambri":
+        return row
+    strips = lambri_strips(cell.get("lambri"), w, h)
+    res.counts["lambri_strips"] += strips["strips"]
+    res.lengths_m["lambri"] += strips["strips"] * strips["length"] / 1000
+    return {**row, "lambri": strips}
 
 
 def _split(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size) -> None:
@@ -416,7 +456,7 @@ def _sliding(cell, sash, n, ow, oh, path, info, p: Params, res: Result) -> None:
         if fill == "glass":
             res.glass.append({**row, "item": cell.get("glass")})
         else:
-            res.fills.append({**row, "fill": fill})
+            res.fills.append(_fill_row(cell, {**row, "fill": fill}, fw, fh, res))
     res.counts["sash"] += panels
     res.counts["sliding"] += panels
     res.counts["net"] += bool(sash.get("net"))

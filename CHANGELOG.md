@@ -3,6 +3,12 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- `add-section-sizes-and-lambri`: the selected cell's panel has "Eni" / "Bo'yi" inputs (mm, to the impost axis);
+  the neighbour on the side picked gives way, or the frame size changes when no split crosses the cell. A lambri
+  cell carries its strip (lamel) width 50–600 mm and direction (yotiq / tik): the engine counts strips, their
+  length and the last strip's cut width (roles `lambri_strips`, `lambri`; migration 0005, choices only); the
+  editor and the Chizma PDF draw the strips to scale, and the PDF lists them. Why: the user could not size one
+  section, and lambri was only an area.
 - `add-drawings-menu`: sidebar → Savdo → "Chizmalar" (/drawings) lists the constructions of every Loyiha
   (thumbnail, Loyiha and client, size, m², system; search, system filter). "Yangi chizma" starts a drawing for an
   existing editable Loyiha or opens a draft Loyiha (name + client) in the same dialog. Construction rows in the

@@ -4,8 +4,8 @@ import type { ReactNode, SVGProps } from "react";
 
 import type { DimRows, EngineResult, EngineWarning } from "./api";
 import {
-  dimChains, FILL_LABEL, isSideHung, layout, mm, neighbourOf, pathKey, railsOf,
-  type Chain, type Design, type Dim, type Edge, type ImpostLine, type LeafBox, type Path, type Sash, type SashBox,
+  dimChains, FILL_LABEL, isSideHung, LAMBRI_DEFAULT, layout, mm, neighbourOf, pathKey, railsOf,
+  type Chain, type Design, type Dim, type Edge, type ImpostLine, type Lambri, type LeafBox, type Path, type Sash, type SashBox,
 } from "./design";
 
 /** `shtulp` = the gap between two sashes that meet at one. */
@@ -70,9 +70,6 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
   return (
     <svg viewBox={vb} className={`select-none ${className}`} role={onSelect || onDim ? "group" : "img"} aria-label={`Konstruksiya ${w} × ${h} mm`}>
       <defs>
-        <pattern id="lambri" width={60} height={60} patternUnits="userSpaceOnUse">
-          <line x1={0} y1={0} x2={60} y2={0} className="stroke-line-strong" strokeWidth={6} />
-        </pattern>
         <pattern id="offcut" width={40} height={40} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1={0} y1={0} x2={0} y2={40} className="stroke-line-strong" strokeWidth={8} />
         </pattern>
@@ -215,7 +212,9 @@ function PaneLabels({ leaf, widths, result, names, taken, font }: {
   const n = leaf.cell.sash?.type === "sliding" ? leaf.cell.sash.panels ?? 2 : 1;
   const boxes = n === 1 ? [inner] : Array.from({ length: n }, (_, i) => slidingPanel(opening, i, n, widths.sash).inner);
   const size = `${mm(pane.w)} × ${mm(pane.h)}`;
-  const name = glass && !names?.size ? "" : (glass && names?.get(glass.item ?? undefined)) || FILL_LABEL[fill];
+  const strips = panel?.lambri;
+  const name = glass && !names?.size ? "" : (glass && names?.get(glass.item ?? undefined))
+    || (strips ? `Lambri ${mm(strips.width)} · ${strips.strips} ta` : FILL_LABEL[fill]);
   const fs = font * 0.72;
   return (
     <g className="pointer-events-none" style={{ fontSize: fs }}>
@@ -365,7 +364,8 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, warni
   const sash = slides ? null : leaf.cell.sash;
   const fill = leaf.cell.fill ?? "glass";
   const stroke = Math.max(design.w, design.h) * 0.0025;
-  const fillClass = fill === "glass" ? "fill-info-soft" : fill === "panel" ? "fill-sunk" : "fill-[url(#lambri)]";
+  const fillClass = fill === "glass" ? "fill-info-soft" : "fill-sunk";
+  const lambri = fill === "lambri" ? leaf.cell.lambri ?? LAMBRI_DEFAULT : null;
 
   return (
     <g className={onSelect ? "cursor-pointer" : ""} onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(leaf.path, "leaf"); } : undefined}
@@ -373,9 +373,9 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, warni
       <rect x={o.x} y={o.y} width={o.w} height={o.h} className="fill-ground" />
       {sash && <rect x={outer.x} y={outer.y} width={outer.w} height={outer.h} className="fill-surface stroke-ink" strokeWidth={stroke} />}
       {sash && <Mitres outer={outer} inner={inner} stroke={stroke * 0.7} />}
-      {slides ? <SlidingPanels n={slides.panels ?? 2} opening={o} sb={widths.sash} stroke={stroke} fillClass={fillClass} />
+      {slides ? <SlidingPanels n={slides.panels ?? 2} opening={o} sb={widths.sash} stroke={stroke} fillClass={fillClass} lambri={lambri} />
         : <rect x={gx} y={gy} width={gw} height={gh} className={`${fillClass} stroke-line-strong`} strokeWidth={stroke * 0.6} />}
-      {!slides && fill === "lambri" && <rect x={gx} y={gy} width={gw} height={gh} className="fill-sunk/40" />}
+      {!slides && lambri && <LambriStrips box={inner} lambri={lambri} stroke={stroke} />}
       {!slides && fill === "glass" && !compact && (
         <line x1={gx + gw * 0.62} y1={gy + gh * 0.12} x2={gx + gw * 0.82} y2={gy + gh * 0.32} className="stroke-surface" strokeWidth={stroke * 2} strokeLinecap="round" />
       )}
@@ -462,7 +462,21 @@ function Handle({ sash, x, y, w, h, sb }: { sash: Sash; x: number; y: number; w:
 }
 
 /** Equal panels side by side with a double arrow: they slide, nothing stands between them. */
-function SlidingPanels({ n, opening, sb, stroke, fillClass }: { n: number; opening: Rect; sb: number; stroke: number; fillClass: string }) {
+/** The strips of a lambri filling to scale, from the bottom (lying) or the left (standing): the last one, cut
+ *  narrower, ends up at the top or on the right — as in the Chizma PDF. */
+function LambriStrips({ box, lambri, stroke }: { box: Rect; lambri: Lambri; stroke: number }) {
+  const step = Math.max(lambri.width, 1);
+  const across = lambri.dir === "v" ? box.w : box.h;
+  const at = Array.from({ length: Math.max(Math.ceil(across / step - 1e-6) - 1, 0) }, (_, k) => (k + 1) * step);
+  return (
+    <path className="pointer-events-none fill-none stroke-line-strong" strokeWidth={stroke * 0.8}
+      d={at.map((p) => (lambri.dir === "v" ? `M${box.x + p} ${box.y}V${box.y + box.h}` : `M${box.x} ${box.y + box.h - p}H${box.x + box.w}`)).join("")} />
+  );
+}
+
+function SlidingPanels({ n, opening, sb, stroke, fillClass, lambri }: {
+  n: number; opening: Rect; sb: number; stroke: number; fillClass: string; lambri: Lambri | null;
+}) {
   return (
     <>
       {Array.from({ length: n }, (_, i) => {
@@ -473,6 +487,7 @@ function SlidingPanels({ n, opening, sb, stroke, fillClass }: { n: number; openi
             <rect x={p.x} y={p.y} width={p.w} height={p.h} className="fill-surface stroke-ink" strokeWidth={stroke} />
             <Mitres outer={p} inner={inner} stroke={stroke * 0.7} />
             <rect x={inner.x} y={inner.y} width={inner.w} height={inner.h} className={`${fillClass} stroke-line-strong`} strokeWidth={stroke * 0.6} />
+            {lambri && <LambriStrips box={inner} lambri={lambri} stroke={stroke} />}
             <path d={`M${cx - a} ${cy} H${cx + a} M${cx - a * 0.6} ${cy - a * 0.35} L${cx - a} ${cy} L${cx - a * 0.6} ${cy + a * 0.35} M${cx + a * 0.6} ${cy - a * 0.35} L${cx + a} ${cy} L${cx + a * 0.6} ${cy + a * 0.35}`}
               className="fill-none stroke-ink/70" strokeWidth={stroke * 1.6} strokeLinecap="round" strokeLinejoin="round" />
           </g>

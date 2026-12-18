@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Segmented, Spinner } from "@/components/ui";
 import { fmtMoney } from "@/lib/format";
 
-import type { EnginePiece, Preview, Priced } from "./api";
+import type { EnginePiece, LambriStrips, Preview, Priced } from "./api";
 
 const ROLE_LABEL: Record<string, string> = {
   frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", sliding_sash: "Razdvijnoy tabaqa", mullion: "Impost (T)",
@@ -33,7 +33,8 @@ export function ResultPanel({ preview, busy, currency }: { preview: Preview | nu
                   <tr key={`${g.cell}.${g.panel ?? 0}`} className="border-t border-line"><td className="py-1.5">{g.cell}{g.panel && `.${g.panel}`}</td><td className="tabular">{Math.round(g.w)} × {Math.round(g.h)}</td><td className="text-right tabular">{g.m2.toFixed(3)}</td></tr>
                 ))}
                 {preview.result.fills.map((f) => (
-                  <tr key={`f${f.cell}.${f.panel ?? 0}`} className="border-t border-line text-muted"><td className="py-1.5">{f.cell}{f.panel && `.${f.panel}`}</td><td className="tabular">{f.fill === "panel" ? "Panel" : "Lambri"} {Math.round(f.w)} × {Math.round(f.h)}</td><td className="text-right tabular">{f.m2.toFixed(3)}</td></tr>
+                  <tr key={`f${f.cell}.${f.panel ?? 0}`} className="border-t border-line text-muted"><td className="py-1.5">{f.cell}{f.panel && `.${f.panel}`}</td><td className="tabular">{f.fill === "panel" ? "Panel" : "Lambri"} {Math.round(f.w)} × {Math.round(f.h)}
+                      {f.lambri && <div className="text-2xs">{f.lambri.strips} ta lamel {f.lambri.width} × {Math.round(f.lambri.length)}{lastCut(f.lambri) && `, oxirgisi ${lastCut(f.lambri)}`}</div>}</td><td className="text-right tabular">{f.m2.toFixed(3)}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -43,6 +44,9 @@ export function ResultPanel({ preview, busy, currency }: { preview: Preview | nu
     </section>
   );
 }
+
+/** The width the last strip is cut to, when it is not a whole one. */
+export const lastCut = (s: LambriStrips) => (Math.abs(s.last - s.width) < 0.05 ? null : `${Number(s.last.toFixed(1))} mm`);
 
 export function PriceTable({ data, currency, compact }: { data: Priced; currency: string; compact?: boolean }) {
   const total = Number(data.totals[currency] ?? 0);

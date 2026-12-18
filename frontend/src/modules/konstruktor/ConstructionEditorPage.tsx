@@ -18,16 +18,17 @@ import { RefSelect } from "@/modules/references/RefSelect";
 
 import {
   constructionsApi, systemsApi, useDownloadDrawing, useDuplicate, useEqualise, useInvalidateProject, usePreview,
-  type DimRows, type EqualiseBy, type Preview,
+  type DimRows, type EqualiseBy, type LambriStrips, type Preview,
 } from "./api";
 import {
-  atShtulp, canShtulp, cellAt, defaultDesign, divideCell, evenSizes, FILL_LABEL, findCell, flipSash, hasSliding, isShtulp, isSplit, mainGlass, maxPart,
-  mergeCell, mergeParent, MIN_CELL, mm, pathKey, resizeOuter, resizePart, sashOwner, setDivider, setSash, spanOf, TEMPLATES, updateCell, withGlass,
-  type Design, type Dim, type Divider, type Fill, type Leaf, type Path, type Sash,
+  atShtulp, canShtulp, cellAt, defaultDesign, divideCell, evenSizes, FILL_LABEL, findCell, flipSash, hasSliding, isShtulp, isSplit,
+  LAMBRI_DEFAULT, LAMBRI_DIR_LABEL, LAMBRI_MAX, LAMBRI_MIN, layout, mainGlass, maxPart, mergeCell, mergeParent, MIN_CELL, mm, pathKey,
+  resizeOuter, resizePart, resizeSection, sashOwner, sectionAxis, sectionMax, setDivider, setSash, spanOf, TEMPLATES, updateCell, withFill,
+  withGlass, type Design, type Dim, type Divider, type Fill, type LambriDir, type Leaf, type Path, type Sash,
 } from "./design";
 import { anchorOf, DimEditor, EqualiseButtons, type Anchor } from "./DimEditor";
 import { DivideDialog, WhereToDivide } from "./DivideDialog";
-import { ResultPanel } from "./ResultPanel";
+import { lastCut, ResultPanel } from "./ResultPanel";
 import { SashDialog, SashSide, sashSummary, SashTypePicker } from "./SashDialog";
 import { DEFAULT_WIDTHS, WindowDrawing, type Widths } from "./WindowDrawing";
 
@@ -366,6 +367,8 @@ export function ConstructionEditorPage() {
                 glassItems={glassItems} defaultGlass={system?.default_glass_id ?? null}
                 onSash={(s) => setDesign((d) => setSash(d, owner ?? sel.path, s))} onSashMore={() => setSashOpen(owner ?? sel.path)}
                 onChange={(fn) => setDesign((d) => updateCell(d, sel.path, (cell) => fn(cell as Leaf)))}
+                onResize={(dir, v, from) => setDesign((d) => resizeSection(d, sel.path, dir, v, from))}
+                strips={sizes?.fills.find((f) => f.cell === leafNumber(design, sel.path))?.lambri}
                 onSplit={(dir, n, inSash) => { const s = spanOf(design, sel.path); divideInto(sel.path, dir, evenSizes(dir === "v" ? s.w : s.h, n), inSash); }}
                 onDivide={(inSash) => setDivide({ path: sel.path, inSash })}
                 onMerge={sel.path.length ? () => { const r = mergeCell(design, sel.path); setDesign(r.design); setSel({ path: r.path, kind: "leaf" }); } : undefined} />
@@ -469,9 +472,10 @@ function Stepper({ value, onChange, disabled }: { value: number; onChange: (v: n
 }
 
 /** `owner` = the cell that holds the sash this one belongs to: itself, or the divided sash around it. */
-function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaultGlass, onSash, onSashMore, onChange, onSplit, onDivide, onMerge }: {
+function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaultGlass, onSash, onSashMore, onChange, onResize, strips, onSplit, onDivide, onMerge }: {
   design: Design; path: Path; leaf: Leaf; owner: Path | null; disabled: boolean; glassItems: { id?: number; name: string; price: string }[];
   defaultGlass: number | null; onSash: (s: Sash | null) => void; onSashMore: () => void; onChange: (fn: (l: Leaf) => Leaf) => void;
+  onResize: (dir: "v" | "h", size: number, from: Side) => void; strips?: LambriStrips;
   onSplit: (dir: "v" | "h", n: number, inSash: boolean) => void; onDivide: (inSash: boolean) => void; onMerge?: () => void;
 }) {
   const { w, h } = spanOf(design, path);
@@ -486,7 +490,13 @@ function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaul
   const canV = w / parts >= MIN_CELL, canH = h / parts >= MIN_CELL;
   return (
     <fieldset disabled={disabled} className="grid gap-4">
-      <p className="text-xs text-muted tabular">Katak o'lchami: {mm(w)} × {mm(h)} mm</p>
+      <div className="grid gap-1.5">
+        <span className="text-sm font-medium">Katak o'lchami, mm</span>
+        <div className="grid grid-cols-2 gap-3">
+          <SectionSize design={design} path={path} dir="v" disabled={disabled} onCommit={(v, from) => onResize("v", v, from)} />
+          <SectionSize design={design} path={path} dir="h" disabled={disabled} onCommit={(v, from) => onResize("h", v, from)} />
+        </div>
+      </div>
 
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">{inside ? "Ochilishi — butun tabaqa" : "Ochilishi"}</span>
@@ -508,13 +518,17 @@ function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaul
 
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">To'ldirish</span>
-        <Segmented value={fill} onChange={(f: Fill) => onChange((l) => ({ ...l, fill: f }))}
+        <Segmented value={fill} onChange={(f: Fill) => onChange((l) => withFill(l, f, lastLambri(design)))}
           options={(Object.keys(FILL_LABEL) as Fill[]).map((f) => ({ value: f, label: FILL_LABEL[f] }))} />
         {fill === "glass" && (
           <Select value={leaf.glass ?? ""} onChange={(e) => onChange((l) => ({ ...l, glass: Number(e.target.value) || null }))}>
             <option value="">{`Asosiy oyna${defaultGlass ? ` — ${glassItems.find((g) => g.id === defaultGlass)?.name ?? ""}` : ""}`}</option>
             {glassItems.map((g) => <option key={g.id} value={g.id}>{g.name} · {Number(g.price)}</option>)}
           </Select>
+        )}
+        {fill === "lambri" && (
+          <LambriFields lambri={leaf.lambri ?? LAMBRI_DEFAULT} strips={strips} disabled={disabled}
+            onChange={(lambri) => onChange((l) => ({ ...l, lambri }))} />
         )}
       </div>
 
@@ -535,6 +549,66 @@ function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaul
         )}
       </div>
     </fieldset>
+  );
+}
+
+type Side = "before" | "after";
+
+/** The lambri strips other cells of the drawing already have: a new lambri cell starts with the same. */
+const lastLambri = (d: Design) => layout(d).leaves.find((l) => l.cell.fill === "lambri" && l.cell.lambri)?.cell.lambri ?? LAMBRI_DEFAULT;
+
+/** Width (v) or height (h) of one cell, typed: its part of the nearest split across gives way on the side picked,
+ *  or the outer size changes when no split crosses it (add-section-sizes-and-lambri). */
+function SectionSize({ design, path, dir, disabled, onCommit }: {
+  design: Design; path: Path; dir: "v" | "h"; disabled: boolean; onCommit: (v: number, from: Side) => void;
+}) {
+  const at = sectionAxis(design, path, dir);
+  const [side, setSide] = useState<Side>("after");
+  const from: Side = at && !at.after ? "before" : at && !at.before ? "after" : side;
+  const span = spanOf(design, path);
+  const names = dir === "v" ? ["chapdagi", "o'ngdagi"] : ["tepadagi", "pastdagi"];
+  const label = dir === "v" ? "Eni" : "Bo'yi";
+  return (
+    <div className="grid min-w-0 content-start gap-1.5 text-sm">
+      <span className="text-xs text-muted">{label}</span>
+      <MmInput value={dir === "v" ? span.w : span.h} disabled={disabled} whole={!at}
+        min={at ? MIN_CELL : 300} max={sectionMax(design, path, dir, from) ?? 6000} onCommit={(v) => onCommit(v, from)} />
+      {!at ? <span className="text-xs text-muted">{dir === "v" ? "Rom eni" : "Rom bo'yi"} o'zgaradi</span>
+        : at.before && at.after ? (
+          <div className="grid gap-1">
+            <span className="text-xs text-muted">Moslashadi:</span>
+            <Segmented size="sm" value={side} onChange={setSide}
+              options={[{ value: "before", label: dir === "v" ? "← Chap" : "↑ Tepa" }, { value: "after", label: dir === "v" ? "O'ng →" : "Past ↓" }]} />
+          </div>
+        ) : <span className="text-xs text-muted">{from === "before" ? names[0] : names[1]} katak moslashadi</span>}
+    </div>
+  );
+}
+
+/** Strip width and direction of a lambri cell, and what the engine makes of them. */
+function LambriFields({ lambri, strips, disabled, onChange }: {
+  lambri: { width: number; dir: LambriDir }; strips?: LambriStrips; disabled: boolean; onChange: (l: { width: number; dir: LambriDir }) => void;
+}) {
+  const cut = strips && lastCut(strips);
+  return (
+    <div className="grid gap-2 rounded-lg border border-line bg-ground/60 p-2.5">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="grid content-start gap-1.5">
+          <span className="text-xs text-muted">Lamel eni, mm</span>
+          <MmInput whole value={lambri.width} min={LAMBRI_MIN} max={LAMBRI_MAX} disabled={disabled} onCommit={(width) => onChange({ ...lambri, width })} />
+        </div>
+        <div className="grid content-start gap-1.5">
+          <span className="text-xs text-muted">Yo'nalishi</span>
+          <Segmented size="sm" value={lambri.dir} onChange={(dir: LambriDir) => onChange({ ...lambri, dir })}
+            options={(["h", "v"] as LambriDir[]).map((d) => ({ value: d, label: LAMBRI_DIR_LABEL[d] }))} />
+        </div>
+      </div>
+      {strips && (
+        <p className="text-xs text-muted tabular">
+          <span className="font-semibold text-ink">{strips.strips} ta lamel</span> × {mm(strips.length)} mm{cut ? `, oxirgisi ${cut} ga kesiladi` : ""}
+        </p>
+      )}
+    </div>
   );
 }
 

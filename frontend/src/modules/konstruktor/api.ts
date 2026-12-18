@@ -46,6 +46,7 @@ export function useRoles() {
 
 // ------------------------------------------------------------------ engine output
 
+export type LambriStrips = { width: number; dir: "h" | "v"; strips: number; length: number; last: number };
 export type EnginePiece = { role: string; length: number; label: string };
 export type EngineCell = {
   n: number; path: string; x: number; y: number; w: number; h: number; opening: [number, number];
@@ -56,7 +57,8 @@ export type EngineWarning = { path: string; code: string; text: string };
 export type EngineResult = {
   w: number; h: number; area_m2: number; pieces: EnginePiece[];
   glass: { cell: number; panel?: number; item: number | null; w: number; h: number; m2: number }[];
-  fills: { cell: number; panel?: number; fill: string; w: number; h: number; m2: number }[];
+  /** `lambri`: the strips of a lambri filling (add-section-sizes-and-lambri); `last` = the width the last one is cut to */
+  fills: { cell: number; panel?: number; fill: string; w: number; h: number; m2: number; lambri?: LambriStrips }[];
   cells: EngineCell[]; counts: Record<string, number>; lengths_m: Record<string, number>;
   warnings?: EngineWarning[]; // none on constructions saved before adopt-profstroy-builder step 2
 };

@@ -32,7 +32,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from apps.konstruktor.engine import SIDE_HUNG, Params, is_shtulp, part_edges, sash_edges
+from apps.konstruktor.engine import LAMBRI_WIDTH, SIDE_HUNG, Params, is_shtulp, part_edges, sash_edges
 
 FONT, BOLD = "RomboSheet", "RomboSheet-Bold"
 _FONTS = Path(__file__).parent / "fonts"
@@ -61,6 +61,7 @@ ROLE_LABEL = {"frame": "Rom (L)", "sash": "Tabaqa (Z)", "door_sash": "Eshik taba
 SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik",
               "sliding": "Razdvijnoy"}
 HINGE_LABEL = {"left": "chap", "right": "o'ng", "top": "tepa", "bottom": "past"}
+LAMBRI_DIR = {"h": "yotiq", "v": "tik"}  # strips lying / standing
 FILL_LABEL = {"panel": "Panel", "lambri": "Lambri"}
 VIEW = "Ichkaridan ko'rinish"  # the side the handles are on; hinge sides are named from here
 DIMS = ("all", "overall", "none")  # size rows on the drawing: every part, the outer size only, nothing
@@ -105,7 +106,10 @@ def num(v: float, digits: int = 2) -> str:
 
 
 def filling_name(g: dict, names: dict[int, str]) -> str:
-    """What a row of `result.glass` or `result.fills` is called."""
+    """What a row of `result.glass` or `result.fills` is called; lambri with its strip width and direction."""
+    strips = g.get("lambri")
+    if strips:
+        return f"Lambri {num(strips['width'], 1)} mm, {LAMBRI_DIR.get(strips['dir'], '')}"
     return FILL_LABEL.get(g.get("fill"), "") or names.get(g.get("item")) or "Oyna"
 
 
@@ -178,7 +182,7 @@ def layout(design: dict, p: Params) -> Layout:
             n = sash["panels"]
             add(across, x, [w / n] * n, near=y < 0.5 and y + h < height - 0.5)
         leaves.append({"x": x, "y": y, "w": w, "h": h, "fill": cell.get("fill") or "glass", "sash": sash,
-                       "edges": edges, "in_sash": in_sash})
+                       "edges": edges, "in_sash": in_sash, "lambri": cell.get("lambri") or {}})
 
     walk(design.get("root") or {"fill": "glass"}, 0.0, 0.0, width, height, (p.frame_width,) * 4)
     return Layout(leaves, framed, shtulps, across, down)
@@ -415,16 +419,24 @@ def _pane(c, size: str, name: str, fill: str, x, y, w, h, taken: list[tuple]) ->
     c.drawCentredString(x + w / 2, y + 1.3 * mm, name)
 
 
-def _filling(c, fill, x, y, w, h) -> None:
+def _filling(c, fill, x, y, w, h, lambri: dict | None = None, s: float = 0) -> None:
+    """A lambri filling shows its strips to scale (`s` = paper per mm), from the bottom or the left: the last one,
+    cut narrower, is at the top or on the right."""
     c.setStrokeColor(INK)
     c.setLineWidth(0.35)
     c.setFillColor(GLASS if fill == "glass" else PANEL)
     c.rect(x, y, w, h, stroke=1, fill=1)
     if fill == "lambri":
-        step, pos = 2 * mm, 2 * mm
+        lambri = lambri or {}
+        step = max(float(lambri.get("width") or LAMBRI_WIDTH) * s, 0.8 * mm) if s else 2 * mm
+        across = w if lambri.get("dir") == "v" else h
         c.setStrokeColor(LINE)
-        while pos < h:
-            c.line(x, y + pos, x + w, y + pos)
+        pos = step
+        while pos < across - 0.05 * mm:
+            if lambri.get("dir") == "v":
+                c.line(x + pos, y, x + pos, y + h)
+            else:
+                c.line(x, y + pos, x + w, y + pos)
             pos += step
 
 
@@ -488,7 +500,7 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float, tak
 
     if not sash:
         box = paper(x, y, w, h)
-        _filling(c, leaf["fill"], *box)
+        _filling(c, leaf["fill"], *box, leaf["lambri"], s)
         if leaf["fill"] == "glass" and not leaf["in_sash"]:
             cx, cy, r = box[0] + box[2] / 2, _centre(box[1], box[3]), 1.1 * mm
             c.setStrokeColor(FIXED)
@@ -510,7 +522,7 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float, tak
             b = min(p.sash_width, pw / 4, h / 4) * s
             boxes.append((px + b, py + b, pww - 2 * b, phh - 2 * b))
             _mitres(c, (px, py, pww, phh), boxes[-1])
-            _filling(c, leaf["fill"], *boxes[-1])
+            _filling(c, leaf["fill"], *boxes[-1], leaf["lambri"], s)
             cx, cy, half = px + pww / 2, _centre(py + b, phh - 2 * b), min(2.6 * mm, (pww - 2 * b) * 0.38)
             c.setStrokeColor(ARROW)
             c.setFillColor(ARROW)
@@ -532,7 +544,7 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float, tak
     b = min(p.sash_width, sw / 3, sh / 3)
     box = paper(sx + b, sy + b, sw - 2 * b, sh - 2 * b)
     _mitres(c, outer, box)
-    _filling(c, leaf["fill"], *box)
+    _filling(c, leaf["fill"], *box, leaf["lambri"], s)
     _opening_marks(c, sash, *box, taken)
     handles.append((sash, outer, box, plan.sash_height(n)))
     _tag(c, str(n), *box, taken)
@@ -798,6 +810,21 @@ def glass_rows(items: list[Item], names: dict[int, str]) -> list[list]:
     return out
 
 
+def lambri_rows(items: list[Item]) -> list[list]:
+    """Every lambri filling: what strips it takes, the last one cut to width (add-section-sizes-and-lambri)."""
+    out = []
+    for it in items:
+        for f in it.result["fills"]:
+            strips = f.get("lambri")
+            if not strips:
+                continue
+            last = "—" if abs(strips["last"] - strips["width"]) < 0.05 else num(strips["last"], 1)
+            out.append([it.code, f"{f['cell']}.{f['panel']}" if f.get("panel") else str(f["cell"]),
+                        num(strips["width"], 1), LAMBRI_DIR.get(strips["dir"], ""), num(strips["length"], 1),
+                        str(strips["strips"] * it.count), last])
+    return out
+
+
 def sash_rows(items: list[Item]) -> list[list]:
     """Every opening sash with what the drawing does not show in numbers: handle, direction, net."""
     out = []
@@ -861,6 +888,13 @@ def _data_story(data: SheetData) -> list:
     story += [Paragraph("Oyna va to'ldirish", h2), _table(
         ["Konstruksiya", "Katak", "Turi", "Eni × bo'yi, mm", "Jami dona", "Jami m²"],
         glass_rows(items, data.glass_names), [28, 32, 54, 36, 20, 20], {3, 4, 5}, {3})]
+
+    lambri = lambri_rows(items)
+    if lambri:
+        story += [Paragraph("Lambri", h2), _table(
+            ["Konstruksiya", "Katak", "Lamel eni, mm", "Yo'nalishi", "Uzunligi, mm", "Jami dona", "Oxirgisi, mm"], lambri,
+            [28, 18, 26, 22, 28, 22, 26], {2, 4, 5, 6}, {4, 5})]
+        story += [Spacer(1, 2), Paragraph("«Oxirgisi»: oxirgi lamel shu enga kesiladi; «—» — butun lamel.", note)]
 
     sashes = sash_rows(items)
     if sashes:

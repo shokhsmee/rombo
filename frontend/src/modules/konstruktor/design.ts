@@ -15,7 +15,14 @@ export type Sash = {
 /** What stands between two parts. A shtulp closes two sashes onto each other: no fixed post in the opening. */
 export type Divider = "impost" | "shtulp";
 
-export type Leaf = { fill?: Fill; glass?: number | null; sash?: Sash | null };
+/** Strips (lamel) of a lambri filling: their width in mm and whether they lie (h) or stand (v). */
+export type LambriDir = "h" | "v";
+export type Lambri = { width: number; dir: LambriDir };
+export const LAMBRI_DEFAULT: Lambri = { width: 100, dir: "h" };
+export const LAMBRI_MIN = 50, LAMBRI_MAX = 600;
+export const LAMBRI_DIR_LABEL: Record<LambriDir, string> = { h: "Yotiq", v: "Tik" };
+
+export type Leaf = { fill?: Fill; glass?: number | null; sash?: Sash | null; lambri?: Lambri };
 /** With a `sash` the imposts stand inside that sash (a balcony door with a crossbar); sizes still span the whole cell. */
 export type SplitCell = { split: "v" | "h"; sizes: number[]; cells: Cell[]; dividers?: Divider[]; sash?: Sash | null };
 export type Cell = Leaf | SplitCell;
@@ -177,7 +184,7 @@ export function sizesEvery(span: number, step: number, from: "start" | "end"): n
  *  made equal together and share one dimension line. */
 export function divideCell(d: Design, path: Path, dir: "v" | "h", sizes: number[], inSash = false): { design: Design; path: Path } {
   const leaf = cellAt(d.root, path) as Leaf;
-  const base: Leaf = { fill: leaf.fill ?? "glass", glass: leaf.glass ?? null };
+  const base: Leaf = fillingOf(leaf);
   if (inSash && leaf.sash) {
     return { path: [...path, 0], design: updateCell(d, path, () => ({ split: dir, sizes, cells: sizes.map(() => ({ ...base })), sash: leaf.sash })) };
   }
@@ -194,6 +201,18 @@ export function divideCell(d: Design, path: Path, dir: "v" | "h", sizes: number[
   return { path: [...path, 0], design: updateCell(d, path, () => ({ split: dir, sizes, cells })) };
 }
 
+/** What fills a leaf, without its sash: what its parts get when it is divided, or a merged cell keeps. */
+function fillingOf(leaf: Leaf): Leaf {
+  const base: Leaf = { fill: leaf.fill ?? "glass", glass: leaf.glass ?? null };
+  return leaf.fill === "lambri" && leaf.lambri ? { ...base, lambri: leaf.lambri } : base;
+}
+
+/** The leaf with another filling: lambri gets its strips (the last ones used, or 100 mm lying), others lose them. */
+export function withFill(leaf: Leaf, fill: Fill, last: Lambri = LAMBRI_DEFAULT): Leaf {
+  const { lambri, ...rest } = leaf;
+  return fill === "lambri" ? { ...rest, fill, lambri: lambri ?? last } : { ...rest, fill };
+}
+
 /** A split that became one cell again keeps the sash it stood in. */
 const inSameSash = (leaf: Leaf, s: SplitCell): Leaf => (s.sash ? { ...leaf, sash: s.sash } : leaf);
 
@@ -203,7 +222,7 @@ export function mergeCell(d: Design, path: Path): { design: Design; path: Path }
   const parentPath = path.slice(0, -1), i = path[path.length - 1];
   const parent = cellAt(d.root, parentPath) as SplitCell;
   const cell = parent.cells[i];
-  const leaf: Leaf = isSplit(cell) ? { fill: "glass" } : { fill: cell.fill ?? "glass", glass: cell.glass ?? null };
+  const leaf: Leaf = isSplit(cell) ? { fill: "glass" } : fillingOf(cell);
   if (parent.cells.length === 2) return { design: updateCell(d, parentPath, () => inSameSash(leaf, parent)), path: parentPath };
   const a = Math.min(i, neighbourOf(parent, i));
   const sizes = [...parent.sizes.slice(0, a), mm(parent.sizes[a] + parent.sizes[a + 1]), ...parent.sizes.slice(a + 2)];
@@ -216,15 +235,15 @@ export function mergeCell(d: Design, path: Path): { design: Design; path: Path }
 export function mergeParent(d: Design, path: Path): { design: Design; path: Path } {
   const parent = path.slice(0, -1);
   const first = cellAt(d.root, [...parent, 0]);
-  const leaf: Leaf = isSplit(first) ? { fill: "glass" } : { fill: first.fill ?? "glass", glass: first.glass ?? null };
+  const leaf: Leaf = isSplit(first) ? { fill: "glass" } : fillingOf(first);
   return { design: updateCell(d, parent, (c) => inSameSash(leaf, c as SplitCell)), path: parent };
 }
 
 /** The part that gives way when part i changes: the one after it, or before for the last. */
 export const neighbourOf = (s: { sizes: number[] }, i: number) => (i < s.sizes.length - 1 ? i + 1 : i - 1);
 
-/** The largest size part i can take before its neighbour gets too small. */
-export const maxPart = (s: SplitCell, i: number) => mm(s.sizes[i] + s.sizes[neighbourOf(s, i)] - MIN_CELL);
+/** The largest size part i can take before its neighbour (j, the next one by default) gets too small. */
+export const maxPart = (s: SplitCell, i: number, j = neighbourOf(s, i)) => mm(s.sizes[i] + s.sizes[j] - MIN_CELL);
 
 /** Scale the splits inside a cell to its new size, keeping proportions. A split that already fits is not touched, so
  *  parts made equal by glass stay equal when only the other dimension changes. */
@@ -241,18 +260,51 @@ export function fitCell(c: Cell, w: number, h: number): Cell {
   return { ...c, sizes, cells: c.cells.map((x, i) => (c.split === "v" ? fitCell(x, sizes[i], h) : fitCell(x, w, sizes[i]))) };
 }
 
-/** Change part i of a split; its neighbour absorbs the difference. Splits inside both follow. */
-export function resizePart(d: Design, splitPath: Path, i: number, size: number): Design {
+/** Change part i of a split; its neighbour (j, the next one by default) absorbs the difference. Splits inside both follow. */
+export function resizePart(d: Design, splitPath: Path, i: number, size: number, giver?: number): Design {
   const { w, h } = spanOf(d, splitPath);
   return updateCell(d, splitPath, (c) => {
     const s = c as SplitCell;
-    const j = neighbourOf(s, i);
+    const j = giver !== undefined && Math.abs(giver - i) === 1 && giver >= 0 && giver < s.sizes.length ? giver : neighbourOf(s, i);
     const sizes = [...s.sizes];
-    const v = mm(Math.max(MIN_CELL, Math.min(maxPart(s, i), size)));
+    const v = mm(Math.max(MIN_CELL, Math.min(maxPart(s, i, j), size)));
     sizes[j] = mm(sizes[i] + sizes[j] - v);
     sizes[i] = v;
     return fitCell({ ...s, sizes }, w, h);
   });
+}
+
+/** Where the width (v) or the height (h) of the cell at `path` is set: part `index` of the nearest split across that
+ *  direction above it (or itself). Null when none is: the cell then spans the whole frame that way. */
+export type SectionAxis = { split: Path; index: number; before: boolean; after: boolean };
+export function sectionAxis(d: Design, path: Path, dir: "v" | "h"): SectionAxis | null {
+  for (let n = path.length; n > 0; n -= 1) {
+    const parent = cellAt(d.root, path.slice(0, n - 1)) as SplitCell;
+    if (parent.split === dir) {
+      const index = path[n - 1];
+      return { split: path.slice(0, n - 1), index, before: index > 0, after: index < parent.sizes.length - 1 };
+    }
+  }
+  return null;
+}
+
+/** Type the width (v) or height (h) of one cell: its part of the nearest split across gives way on one side —
+ *  `from` "before" = the previous part, otherwise the next one (or the previous one for the last). Without such a
+ *  split the outer size changes. */
+export function resizeSection(d: Design, path: Path, dir: "v" | "h", size: number, from?: "before" | "after"): Design {
+  const at = sectionAxis(d, path, dir);
+  if (!at) return dir === "v" ? resizeOuter(d, Math.round(size), d.h) : resizeOuter(d, d.w, Math.round(size));
+  const giver = from === "before" && at.before ? at.index - 1 : from === "after" && at.after ? at.index + 1 : undefined;
+  return resizePart(d, at.split, at.index, size, giver);
+}
+
+/** The largest size the cell can take that way (null: it is the outer size, 300–6000). */
+export function sectionMax(d: Design, path: Path, dir: "v" | "h", from?: "before" | "after"): number | null {
+  const at = sectionAxis(d, path, dir);
+  if (!at) return null;
+  const s = cellAt(d.root, at.split) as SplitCell;
+  const j = from === "before" && at.before ? at.index - 1 : from === "after" && at.after ? at.index + 1 : neighbourOf(s, at.index);
+  return maxPart(s, at.index, j);
 }
 
 /** Scale every split so the design fits a new outer size, keeping proportions. */

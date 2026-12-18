@@ -227,6 +227,8 @@ def test_schema_1_results_did_not_change():
         res = calculate(case["design"], Params(**golden["params"])).as_dict()
         assert res.pop("warnings") == [], case["name"]
         assert (res["counts"].pop("shtulp"), res["counts"].pop("net")) == (0, 0)
+        # add-section-sizes-and-lambri: totals of lambri strips (the golden drawings have no lambri)
+        assert (res["counts"].pop("lambri_strips"), res["lengths_m"].pop("lambri")) == (0, 0)
         assert res == case["result"], case["name"]
 
 
@@ -350,3 +352,48 @@ def test_equalise_inside_a_sash_and_next_to_one():
     d["root"] |= {"sizes": [600, 600, 800], "cells": [FIX, *d["root"]["cells"]], "dividers": ["impost", "shtulp"]}
     out = equalise(d, "root", "glass", p)
     assert out["root"]["dividers"] == ["impost", "shtulp"] and len({g["w"] for g in calculate(out, p).glass}) == 1
+
+
+# ------------------------------------------------------------------ lambri strips (add-section-sizes-and-lambri)
+
+
+def lambri(**spec):
+    return {"fill": "lambri", **({"lambri": spec} if spec else {})}
+
+
+def test_lambri_lying_strips():
+    """Spec scenario: an 880 × 640 filling with 100 mm strips lying."""
+    res = calculate({"w": 1000, "h": 760, "root": lambri(width=100, dir="h")}, P)
+    assert res.fills[0]["lambri"] == {"width": 100, "dir": "h", "strips": 7, "length": 880, "last": 40}
+    assert res.counts["lambri_strips"] == 7
+    assert res.as_dict()["lengths_m"]["lambri"] == 6.16
+    assert res.counts["lambri_m2"] == round(0.88 * 0.64, 4)  # the area stays as it was
+
+
+def test_lambri_standing_strips_and_default():
+    res = calculate({"w": 1000, "h": 760, "root": lambri(width=250, dir="v")}, P)
+    assert res.fills[0]["lambri"] == {"width": 250, "dir": "v", "strips": 4, "length": 640, "last": 130}
+    # an old lambri cell without data: 100 mm, lying
+    old = calculate({"w": 1000, "h": 760, "root": lambri()}, P)
+    assert old.fills[0]["lambri"]["width"] == 100 and old.fills[0]["lambri"]["dir"] == "h"
+    # exact fit: the last strip is a whole one
+    exact = calculate({"w": 1000, "h": 720, "root": lambri(width=100)}, P)
+    assert (exact.fills[0]["lambri"]["strips"], exact.fills[0]["lambri"]["last"]) == (6, 100)
+
+
+def test_lambri_in_a_door_and_in_sliding_panels():
+    door = calculate({"w": 900, "h": 2100, "root": {**lambri(width=100, dir="v"), "sash": sash("door")}}, P)
+    f = door.fills[0]
+    assert f["lambri"]["length"] == f["h"] and f["lambri"]["strips"] == -(-f["w"] // 100)
+    slide = calculate({"w": 3000, "h": 2000, "root": {**lambri(width=200), "sash": {"type": "sliding", "panels": 2, "slide": "left"}}}, P)
+    assert len(slide.fills) == 2 and slide.counts["lambri_strips"] == 2 * slide.fills[0]["lambri"]["strips"]
+    # glass and panel cells have none
+    assert "lambri" not in calculate({"w": 1000, "h": 760, "root": {"fill": "panel"}}, P).fills[0]
+
+
+@pytest.mark.parametrize("spec, message", [
+    ({"width": 20}, "50–600"), ({"width": 700}, "50–600"), ({"width": "abc"}, "son"), ({"dir": "x"}, "yo'nalishi")])
+def test_bad_lambri(spec, message):
+    with pytest.raises(EngineError) as e:
+        calculate({"w": 1200, "h": 1400, "root": {"split": "v", "sizes": [600, 600], "cells": [FIX, lambri(**spec)]}}, P)
+    assert e.value.path == "root.cells.1" and message in e.value.message
