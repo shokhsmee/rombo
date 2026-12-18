@@ -2,6 +2,12 @@
 
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
+## 2026-12-18
+- fix(platform) — Live updates (`/ws/live/`) on Redis: the channel layer's read timeout is now 15 s (connect 5 s).
+  Why: redis-py 8's default 5 s read timeout equals channels_redis's 5 s blocking read, so an idle socket died
+  with `TimeoutError: Timeout reading from 127.0.0.1:6379` (thousands a day in production) and missed events
+  until the browser reconnected. Celery is not affected (kombu sets no read timeout, polls every 1 s).
+
 ## 2026-12-16
 - `add-drawing-sheet`:
   - Konstruktor draws sliding (razdvijnoy) openings: 2–8 panels from the centre, left or right, with a plan view; the
