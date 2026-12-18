@@ -3,10 +3,12 @@
 // controls, counts with +/− steppers. Lives outside the office Shell in its own minimal frame.
 // add-shop-floor-timer-items-docs: a running clock on each card, counts per item (1, 2, 3…), the order's Chizma,
 // the Uchastka's Ko'rsatma and a Yordam sheet.
+// add-shop-floor-stages: cards held by the start rule are dimmed below the ready ones ("Kutilmoqda: Kesish 2/5"),
+// and the Sifat nazorati sheet; Tugatish opens it while a required check is open.
 import dayjs from "dayjs";
 import {
-  BookOpen, CircleCheck, CircleHelp, CirclePause, CirclePlay, LayoutGrid, LogOut, Minus, PencilRuler, Plus, Radio, Timer,
-  TriangleAlert, Undo2, UserRound,
+  BookOpen, CircleCheck, CircleHelp, CirclePause, CirclePlay, Hourglass, LayoutGrid, LogOut, Minus, PencilRuler, Plus, Radio,
+  ShieldAlert, ShieldCheck, Timer, TriangleAlert, Undo2, UserRound,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -25,6 +27,7 @@ import {
   type OverviewOrder, type Station,
 } from "./api";
 import { elapsed, fmtDur, Tap, useServerNow } from "./parts";
+import { checksSummary, openRequired, QualitySheet } from "./QualitySheet";
 import { ChizmaDialog, HelpDialog, InstructionsDialog } from "./ShopFloorDocs";
 
 const STATION_KEY = "rombo.shopfloor.station";
@@ -150,14 +153,33 @@ function BoardView() {
             <h2 className="t-h2">{current?.name} — navbat <span className="text-muted">({data.queue.length})</span></h2>
             {current && <InstructionsButton station={current} />}
           </div>
-          {data.queue.length === 0 ? <Empty>Bu uchastkada navbat bo'sh.</Empty> : (
-            <div className="grid gap-3 lg:grid-cols-2">
-              {data.queue.filter((c) => !c.mine).map((c) => <OpCard key={c.id} card={c} board={data} />)}
-            </div>
-          )}
+          {data.queue.length === 0 ? <Empty>Bu uchastkada navbat bo'sh.</Empty> : <Queue board={data} />}
         </section>
       )}
     </div>
+  );
+}
+
+/** Ready cards first; the ones held by the start rule follow, dimmed (design D2). */
+function Queue({ board }: { board: Board }) {
+  const cards = board.queue.filter((c) => !c.mine);
+  const ready = cards.filter((c) => c.ready || c.workers.length > 0);
+  const waiting = cards.filter((c) => !(c.ready || c.workers.length > 0));
+  return (
+    <>
+      {ready.length > 0 && (
+        <div className="grid gap-3 lg:grid-cols-2">{ready.map((c) => <OpCard key={c.id} card={c} board={board} />)}</div>
+      )}
+      {ready.length === 0 && cards.length > 0 && <Empty>Hozir boshlanadigan ish yo'q — oldingi bosqichni kutyapti.</Empty>}
+      {waiting.length > 0 && (
+        <>
+          <h3 className="mt-2 flex items-center gap-2 text-base font-semibold text-muted">
+            <Hourglass className="size-4" strokeWidth={1.75} /> Kutilmoqda <span className="tabular">({waiting.length})</span>
+          </h3>
+          <div className="grid gap-3 lg:grid-cols-2">{waiting.map((c) => <OpCard key={c.id} card={c} board={board} />)}</div>
+        </>
+      )}
+    </>
   );
 }
 
@@ -172,9 +194,16 @@ function StationPicker({ board, value, onChange }: { board: Board; value: number
   return (
     <nav aria-label="Uchastka" className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
       {item(ALL, <><LayoutGrid className="size-5" strokeWidth={1.75} /> Umumiy</>)}
-      {board.workstations.map((w) => item(w.id, w.name, w.queue > 0 && (
-        <span className={`rounded-full px-2 py-0.5 text-xs tabular ${value === w.id ? "bg-on-ink/20" : w.running ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted"}`}>{w.queue}</span>
-      )))}
+      {board.workstations.map((w) => item(w.id, w.name, <>
+        {w.queue > 0 && (
+          <span className={`rounded-full px-2 py-0.5 text-xs tabular ${value === w.id ? "bg-on-ink/20" : w.running ? "bg-accent-soft text-accent-ink" : "bg-sunk text-muted"}`}>{w.queue}</span>
+        )}
+        {w.waiting > 0 && (
+          <span title="Oldingi bosqichni kutyapti" className={`inline-flex items-center gap-0.5 text-xs tabular ${value === w.id ? "opacity-70" : "text-faint"}`}>
+            <Hourglass className="size-3" strokeWidth={1.75} />{w.waiting}
+          </span>
+        )}
+      </>))}
     </nav>
   );
 }
@@ -261,7 +290,7 @@ function ItemChips({ items, onOpen }: { items: CardItem[]; onOpen: (id: number) 
 function OpCard({ card, board, highlight }: { card: Card; board: Board; highlight?: boolean }) {
   const can = useCan("shop_floor");
   const press = usePress();
-  const [dialog, setDialog] = useState<"pause" | "finish" | null>(null);
+  const [dialog, setDialog] = useState<"pause" | "finish" | "checks" | "checks-finish" | null>(null);
   const [chizma, setChizma] = useState<number | 0 | null>(null); // item id, 0 = the first drawn one
   const station = board.workstations.find((w) => w.id === card.workstation.id);
   const wo = card.work_order;
@@ -270,9 +299,14 @@ function OpCard({ card, board, highlight }: { card: Card; board: Board; highligh
   const prevBehind = !!card.prev && card.prev.qty_done < card.prev.qty_planned && card.prev.qty_done <= card.qty_done + card.qty_scrap;
   const start = () => press.mutate({ id: card.id, verb: "start" }, {
     onSuccess: () => notifyOk(`Boshlandi: ${wo.code} · ${card.workstation.name}`), onError: notifyError });
+  // held by the start rule (design D2): dimmed, no Boshlash; people already on it keep working
+  const held = !card.ready && card.workers.length === 0;
+  const qc = checksSummary(card);
+  // Tugatish waits for the required checks (the server refuses it too)
+  const finish = () => setDialog(openRequired(card).length > 0 ? "checks-finish" : "finish");
 
   return (
-    <article className={`grid gap-3 rounded-2xl border bg-surface p-4 shadow-card ${highlight ? "border-accent ring-2 ring-accent/20" : "border-line"}`}>
+    <article className={`grid gap-3 rounded-2xl border bg-surface p-4 shadow-card ${highlight ? "border-accent ring-2 ring-accent/20" : "border-line"} ${held ? "opacity-70" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm text-muted"><b className="font-mono text-ink">{wo.code}</b> · {p.code}{highlight && ` · ${card.workstation.name}`}</p>
@@ -296,12 +330,18 @@ function OpCard({ card, board, highlight }: { card: Card; board: Board; highligh
           </span>
         </div>
         <Progress done={card.qty_done} scrap={card.qty_scrap} planned={card.qty_planned} />
-        {card.prev && (
+        {card.prev && !held && (
           <p className={`text-sm ${prevBehind ? "text-warn" : "text-muted"}`}>
             Oldingi: {card.prev.name} {card.prev.qty_done} / {card.prev.qty_planned}
+            {card.arrived !== null && card.arrived > 0 && <> · <b className="text-ink">keldi {card.arrived} dona</b></>}
           </p>
         )}
       </div>
+      {!card.ready && (
+        <p className="flex items-center gap-2 rounded-xl bg-sunk px-3 py-2.5 text-base font-medium text-muted">
+          <Hourglass className="size-5 shrink-0" strokeWidth={1.75} />{card.waiting}
+        </p>
+      )}
 
       <CardTimer card={card} skew={board.skew} />
 
@@ -316,8 +356,12 @@ function OpCard({ card, board, highlight }: { card: Card; board: Board; highligh
         card.mine ? (
           <div className="grid grid-cols-2 gap-2">
             <Tap tone="ghost" onClick={() => setDialog("pause")}><CirclePause className="size-6" strokeWidth={1.75} /> To'xtatish</Tap>
-            <Tap tone="ok" onClick={() => setDialog("finish")}><CircleCheck className="size-6" strokeWidth={1.75} /> Tugatish</Tap>
+            <Tap tone="ok" onClick={finish}><CircleCheck className="size-6" strokeWidth={1.75} /> Tugatish</Tap>
           </div>
+        ) : held ? (
+          <Tap tone="ghost" disabled onClick={() => undefined}>
+            <Hourglass className="size-6" strokeWidth={1.75} /> Kutilmoqda
+          </Tap>
         ) : (
           <Tap tone="primary" busy={press.isPending} disabled={!board.worker || card.qty_left === 0} onClick={start}>
             <CirclePlay className="size-6" strokeWidth={1.75} /> {card.status === "paused" ? "Davom ettirish" : "Boshlash"}
@@ -328,12 +372,22 @@ function OpCard({ card, board, highlight }: { card: Card; board: Board; highligh
         <Tap tone="ghost" size="md" className="flex-1" onClick={() => setChizma(0)}>
           <PencilRuler className="size-5" strokeWidth={1.75} /> Chizma
         </Tap>
+        {(qc.total > 0 || can.create) && (
+          <Tap tone="ghost" size="md" className={`flex-1 ${qc.failed ? "text-bad" : qc.open ? "text-warn" : qc.total && qc.done === qc.total ? "text-ok" : ""}`}
+            onClick={() => setDialog("checks")}>
+            {qc.failed ? <ShieldAlert className="size-5" strokeWidth={1.75} /> : <ShieldCheck className="size-5" strokeWidth={1.75} />}
+            Sifat nazorati{qc.total > 0 && <span className="tabular">{qc.done}/{qc.total}</span>}
+          </Tap>
+        )}
         {station && highlight && <InstructionsButton station={station} />}
       </div>
       {chizma !== null && (
         <ChizmaDialog workOrderId={wo.id} title={`${wo.code} · ${p.name}`} startItem={chizma || undefined} onClose={() => setChizma(null)} />
       )}
       {dialog === "finish" && <FinishDialog card={card} onClose={() => setDialog(null)} />}
+      {(dialog === "checks" || dialog === "checks-finish") && (
+        <QualitySheet card={card} blocking={dialog === "checks-finish"} onClose={() => setDialog(null)} />
+      )}
       {dialog === "pause" && <PauseDialog card={card} reasons={board.pause_reasons} onClose={() => setDialog(null)} />}
     </article>
   );
@@ -530,7 +584,18 @@ function Overview({ orders, stations, onPick, skew }: { orders: OverviewOrder[];
                       <td key={s.id} className="px-2 py-2.5 text-center">
                         {op ? (
                           <span className="inline-grid justify-items-center gap-0.5">
-                            <Pill tone={OP_TONE[op.status]}>{op.qty_done}/{op.qty_planned}{op.qty_scrap > 0 && ` · ${op.qty_scrap}✕`}</Pill>
+                            {op.blocked ? (
+                              <span title="Oldingi bosqichni kutyapti" className="inline-flex items-center gap-1 rounded-full border border-dashed border-line-strong px-2 py-0.5 text-xs text-muted">
+                                <Hourglass className="size-3" strokeWidth={1.75} />kutadi{op.qty_done > 0 && <span className="tabular">{op.qty_done}/{op.qty_planned}</span>}
+                              </span>
+                            ) : (
+                              <Pill tone={OP_TONE[op.status]}>{op.qty_done}/{op.qty_planned}{op.qty_scrap > 0 && ` · ${op.qty_scrap}✕`}</Pill>
+                            )}
+                            {op.checks_failed > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-bad" title="Sifat nazoratida nosozlik">
+                                <ShieldAlert className="size-3.5" strokeWidth={1.75} />{op.checks_failed}
+                              </span>
+                            )}
                             {(op.seconds_spent > 0 || op.running_since.length > 0) && (
                               <span className={`text-xs tabular ${op.running_since.length ? "text-accent-ink" : "text-muted"}`}>
                                 {fmtDur(elapsed(op.seconds_spent, op.running_since, now))}

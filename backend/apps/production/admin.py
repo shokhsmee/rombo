@@ -1,11 +1,20 @@
 from django.contrib import admin
 
-from apps.production.models import Operation, TimeLog, WorkOrder, WorkOrderItem, Workstation, WorkstationFile
+from apps.production.models import (
+    Operation,
+    QualityCheck,
+    QualityCheckTemplate,
+    TimeLog,
+    WorkOrder,
+    WorkOrderItem,
+    Workstation,
+    WorkstationFile,
+)
 
 
 @admin.register(Workstation)
 class WorkstationAdmin(admin.ModelAdmin):
-    list_display = ["name", "sort_order", "is_active"]
+    list_display = ["name", "sort_order", "is_active", "start_rule"]
 
 
 class WorkstationFileInline(admin.TabularInline):
@@ -13,7 +22,12 @@ class WorkstationFileInline(admin.TabularInline):
     extra = 0
 
 
-WorkstationAdmin.inlines = [WorkstationFileInline]
+class CheckTemplateInline(admin.TabularInline):
+    model = QualityCheckTemplate
+    extra = 0
+
+
+WorkstationAdmin.inlines = [WorkstationFileInline, CheckTemplateInline]
 
 
 class WorkOrderItemInline(admin.TabularInline):
@@ -35,3 +49,9 @@ class WorkOrderAdmin(admin.ModelAdmin):
 
 
 admin.site.register(TimeLog)
+
+
+@admin.register(QualityCheck)
+class QualityCheckAdmin(admin.ModelAdmin):
+    list_display = ["operation", "title", "kind", "result", "value", "checked_by", "checked_at"]
+    list_filter = ["result", "kind"]

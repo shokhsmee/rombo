@@ -15,12 +15,15 @@ from apps.access.permissions import PagePermission, page_required
 from apps.access.registry import Action, Pages
 from apps.core.views import ServiceModelViewSet
 from apps.production import selectors, services
-from apps.production.models import Operation, WorkOrder, Workstation, WorkstationFile
+from apps.production.models import Operation, QualityCheck, WorkOrder, Workstation, WorkstationFile
 from apps.production.serializers import (
     CandidateSerializer,
+    CheckAddSerializer,
+    CheckRecordSerializer,
     FinishSerializer,
     OperationSerializer,
     PauseSerializer,
+    ReorderSerializer,
     UploadSerializer,
     WorkOrderSerializer,
     WorkstationFileSerializer,
@@ -55,7 +58,7 @@ class WorkstationViewSet(ServiceModelViewSet):
 
     page_key = Pages.SHOP_FLOOR
     serializer_class = WorkstationSerializer
-    queryset = Workstation.objects.all()
+    queryset = Workstation.objects.prefetch_related("check_templates", "files")
     pagination_class = None
     http_method_names = ["get", "post", "patch", "delete"]
     permission_action_map = {
@@ -65,12 +68,21 @@ class WorkstationViewSet(ServiceModelViewSet):
         "upload_file": Action.CREATE,
         "download_file": Action.VIEW,
         "delete_file": Action.CREATE,
+        "reorder": Action.CREATE,
     }
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     service_create = services.workstation_create
     service_update = services.workstation_update
     service_delete = services.workstation_delete
+
+    @action(detail=False, methods=["post"])
+    def reorder(self, request):
+        """The line order from the settings page (add-shop-floor-stages D4)."""
+        s = ReorderSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        services.workstation_reorder(actor=request.user, **s.validated_data)
+        return Response(self.get_serializer(self.get_queryset(), many=True).data)
 
     # instructions: PDF / photos of the Uchastka (add-shop-floor-timer-items-docs D4)
     @action(detail=True, methods=["get"])
@@ -154,7 +166,13 @@ class OperationViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     permission_classes = [IsAuthenticated, PagePermission, ShopFloorEnabled]
     serializer_class = OperationSerializer
     queryset = Operation.objects.select_related("workstation")
-    permission_action_map = {"start": Action.UPDATE, "pause": Action.UPDATE, "finish": Action.UPDATE}
+    permission_action_map = {
+        "start": Action.UPDATE,
+        "pause": Action.UPDATE,
+        "finish": Action.UPDATE,
+        "add_check": Action.CREATE,
+        "record_check": Action.UPDATE,
+    }
 
     def _done(self, op):
         return Response(OperationSerializer(self.get_queryset().get(pk=op.pk)).data)
@@ -176,3 +194,19 @@ class OperationViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
         return self._done(
             services.operation_finish(self.get_object(), actor=request.user, **s.validated_data)
         )
+
+    # Sifat nazorati (add-shop-floor-stages D3): the master adds a one-off check, the worker records one
+    @action(detail=True, methods=["post"], url_path="checks")
+    def add_check(self, request, pk=None):
+        s = CheckAddSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        c = services.quality_check_add(self.get_object(), actor=request.user, **s.validated_data)
+        return Response(selectors.check_row(c), status=http.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["post"], url_path=r"checks/(?P<check_id>\d+)")
+    def record_check(self, request, pk=None, check_id=None):
+        c = get_object_or_404(QualityCheck, pk=check_id, operation=self.get_object())
+        s = CheckRecordSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        c = services.quality_check_record(c, actor=request.user, **s.validated_data)
+        return Response(selectors.check_row(QualityCheck.objects.select_related("checked_by").get(pk=c.pk)))

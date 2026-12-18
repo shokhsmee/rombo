@@ -1,6 +1,7 @@
 """Ish doskasi (add-shop-floor): Uchastkalar (workstations), Naryadlar (work orders, one per Loyiha), their
 Bosqichlar (operations, one per Uchastka) and the workers' time logs. Items, per-item counts, the timer
-and the Uchastka's instructions: add-shop-floor-timer-items-docs.
+and the Uchastka's instructions: add-shop-floor-timer-items-docs. Start rules (blockers) and Sifat nazorati
+(quality checks): add-shop-floor-stages.
 Writes only in services.py."""
 
 from django.conf import settings
@@ -10,13 +11,27 @@ from django.db import models
 from apps.core.models import AuditModel, SoftDeleteModel
 
 
+class StartRule(models.TextChoices):
+    """When a bosqich may start (add-shop-floor-stages D1)."""
+
+    FREE = "free", "Darhol"
+    AFTER_PREVIOUS = "after_previous", "Oldingi bosqich topshirgach"
+    AFTER_PREVIOUS_DONE = "after_previous_done", "Oldingi bosqich tugagach"
+
+
 class Workstation(AuditModel, SoftDeleteModel):
     """Uchastka: one place on the line (Kesish, Payvandlash…). Active ones, in order, are a naryad's route."""
+
+    TRACK = {"name": "Nomi", "sort_order": "Tartib", "is_active": "Faol", "start_rule": "Boshlash sharti"}
+    CHATTER_NAME = "Uchastka"
 
     name = models.CharField("Nomi", max_length=100)
     sort_order = models.PositiveSmallIntegerField("Tartib", default=0)
     is_active = models.BooleanField("Faol", default=True, db_index=True)
     instructions = models.TextField("Ko'rsatma", blank=True, default="")
+    start_rule = models.CharField(
+        "Boshlash sharti", max_length=20, choices=StartRule.choices, default=StartRule.AFTER_PREVIOUS
+    )
 
     class Meta:
         ordering = ["sort_order", "id"]
@@ -202,3 +217,65 @@ class TimeLog(models.Model):
 
     def __str__(self):
         return f"{self.employee_id} @ {self.operation_id}"
+
+
+class CheckKind(models.TextChoices):
+    CHECK = "check", "Ha / yo'q"
+    MEASURE = "measure", "O'lchov"
+
+
+class CheckResult(models.TextChoices):
+    OPEN = "", "Tekshirilmagan"
+    PASS = "pass", "Yaxshi"
+    FAIL = "fail", "Nosoz"
+
+
+class QualityCheckTemplate(models.Model):
+    """One line of an Uchastka's Sifat nazorati checklist (add-shop-floor-stages D3): copied into every
+    bosqich of the Uchastka when a naryad opens."""
+
+    workstation = models.ForeignKey(Workstation, on_delete=models.CASCADE, related_name="check_templates")
+    title = models.CharField("Tekshiruv", max_length=200)
+    kind = models.CharField(max_length=10, choices=CheckKind.choices, default=CheckKind.CHECK)
+    unit = models.CharField(max_length=20, blank=True, default="")
+    min_value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    max_value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    required = models.BooleanField(default=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["workstation_id", "sort_order", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+class QualityCheck(models.Model):
+    """A bosqich's copy of a template (or a one-off check) and its result: who, when, value, note."""
+
+    operation = models.ForeignKey(Operation, on_delete=models.CASCADE, related_name="checks")
+    template = models.ForeignKey(
+        QualityCheckTemplate, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    title = models.CharField(max_length=200)
+    kind = models.CharField(max_length=10, choices=CheckKind.choices, default=CheckKind.CHECK)
+    unit = models.CharField(max_length=20, blank=True, default="")
+    min_value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    max_value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    required = models.BooleanField(default=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    result = models.CharField(
+        max_length=10, choices=CheckResult.choices, blank=True, default="", db_index=True
+    )
+    value = models.DecimalField(max_digits=12, decimal_places=3, null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True, default="")
+    checked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    checked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["operation_id", "sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.operation_id} · {self.title}"

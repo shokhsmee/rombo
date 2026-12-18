@@ -3,6 +3,19 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- `add-shop-floor-stages`: Ish doskasi bosqichlari, like Odoo's routing + Quality Control Points. **Settings page**
+  Sozlamalar → Ishlab chiqarish → Bosqichlar (`/settings/workstations`, `shop_floor` view to see, create to change):
+  line order with ↑/↓ (`POST /production/workstations/reorder/`), and a form per Uchastka with name, order, active,
+  start rule, instructions + files and the checklist; the Uchastka has a chatter. **Start rule** (blockers)
+  `Workstation.start_rule`: `free` (as before; the seven seeded stations keep it), `after_previous` (default for new
+  ones: starts while the previous bosqich has handed over unused pieces, and a press may count no more than arrived),
+  `after_previous_done`; Boshlash on a waiting bosqich is 409 "Kutilmoqda: Kesish 2/5", the card is dimmed below the
+  ready ones, the station badge counts ready work, the Umumiy matrix says "kutadi". **Sifat nazorati**:
+  `QualityCheckTemplate` per Uchastka (ha / yo'q or a measure with unit and min / max, required flag) copied into
+  `QualityCheck` rows when a naryad opens (new templates also reach bosqichlar not started); the card's sheet records
+  them, a fail needs a note and goes to the Loyiha's history, and Tugatish is 409 "Sifat nazorati to'liq emas: …"
+  while a required check is open; the master can add a one-off check to one bosqich. Migration 0005.
+  Why: the user asked for named, configured stages, "second stage after the first" blockers and Odoo-style checklists.
 - `add-shop-floor-timer-items-docs`: Ish doskasi, like Odoo's Shop Floor. **Timer**: each card shows the time spent on
   the bosqich (worker-seconds of closed time logs, `Operation.seconds_spent`) plus the running stretches, ticking each
   second from the server's clock; "siz" = the worker's own stretch; the Umumiy matrix shows it per cell. **Items**:

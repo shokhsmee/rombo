@@ -1,8 +1,8 @@
 // What a worker opens from the board (add-shop-floor-timer-items-docs D4/D5): the order's drawings (Chizma), the
 // Uchastka's instructions (Ko'rsatma) and how the board works (Yordam).
 import {
-  BookOpen, CircleCheck, CirclePause, CirclePlay, FileDown, FileText, Image, LayoutGrid, ListChecks,
-  Paperclip, PencilLine, Timer, Trash2,
+  BookOpen, CircleCheck, CirclePause, CirclePlay, FileDown, FileText, Hourglass, Image, LayoutGrid, ListChecks,
+  Paperclip, PencilLine, ShieldCheck, Timer, Trash2,
 } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -192,6 +192,10 @@ const HELP: { icon: ReactNode; h: string; text: string }[] = [
     text: "Kartochkadagi soat — shu bosqichga ketgan jami vaqt (hamma ishchilar). «Siz» — sizning hozirgi ishingiz vaqti." },
   { icon: <span className="grid size-6 place-items-center rounded-md bg-sunk text-sm font-semibold">1</span>, h: "Buyumlar 1, 2, 3…",
     text: "Buyurtmadagi har bir deraza / eshik raqamlangan. To'xtatish va Tugatishda har biri uchun alohida son yozasiz. Raqamni bossangiz — chizmasi ochiladi." },
+  { icon: <Hourglass className="size-6" strokeWidth={1.75} />, h: "Kutilmoqda",
+    text: "Xira kartochka — oldingi uchastka hali topshirmagan. «Kutilmoqda: Kesish 2/5» — Kesish 5 tadan 2 tasini berdi. Kelgan donadan ko'p yozib bo'lmaydi." },
+  { icon: <ShieldCheck className="size-6" strokeWidth={1.75} />, h: "Sifat nazorati",
+    text: "Kartochkadagi «Sifat nazorati» — tekshiruvlar ro'yxati. «Ha / Yo'q»ni bosing yoki o'lchovni yozing. Nosoz bo'lsa — sababini yozing. Majburiylari to'lmaguncha «Tugatish» bo'lmaydi." },
   { icon: <BookOpen className="size-6" strokeWidth={1.75} />, h: "Chizma va Ko'rsatma",
     text: "«Chizma» — buyumning chizmasi, o'lchamlari va loyiha fayllari. «Ko'rsatma» — shu uchastkada ishni qanday qilish (usta yozadi)." },
 ];

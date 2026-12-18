@@ -269,7 +269,7 @@ export const CHAPTERS: GuideSection[] = [
       },
       {
         h: "Naryad",
-        text: "Loyiha «Ishlab chiqarishda» holatiga o'tganda naryad (NR-…) o'zi ochiladi: loyihadagi barcha dona, har bir faol uchastka uchun bitta bosqich. Oldin ishlab chiqarishga o'tgan loyihalar uchun — Umumiy → «Naryad ochish».",
+        text: "Loyiha «Ishlab chiqarishda» holatiga o'tganda naryad (NR-…) o'zi ochiladi: loyihadagi barcha dona, har bir faol uchastka uchun bitta bosqich. Oldin ishlab chiqarishga o'tgan loyihalar uchun — Umumiy → «Naryad ochish». Bosqichlar, ularning tartibi va shartlari — «Bosqichlar va Sifat nazorati» bo'limida.",
       },
       {
         h: "Ishchi nima qiladi",
@@ -291,6 +291,60 @@ export const CHAPTERS: GuideSection[] = [
           "Tepadagi «Yordam» — yangi ishchi uchun tugmalar haqida qisqa tushuntirish.",
         ],
       },
+    ],
+  },
+  {
+    id: "shop-floor-stages",
+    part: "Ishlab chiqarish",
+    pics: "production",
+    pages: ["shop_floor"],
+    title: "Bosqichlar va Sifat nazorati",
+    who: "Usta va ishlab chiqarish boshlig'i uchun",
+    intro:
+      "Ish doskasidagi bosqichlar (Kesish, Armirlash, Payvandlash…) Sozlamalarda sozlanadi: tartibi, qachon boshlanishi (oldingisini kutadimi) va har bir bosqichda ishchi to'ldiradigan Sifat nazorati ro'yxati.",
+    to: "/settings/workstations",
+    blocks: [
+      {
+        h: "Qayerda",
+        steps: [
+          "Sozlamalar → Ishlab chiqarish → «Bosqichlar (Uchastkalar)».",
+          "Ro'yxatda ↑ / ↓ — tartibni o'zgartiradi. Yangi tartib keyin ochiladigan naryadlarga kiradi.",
+          "Qatorni bosing — bosqich kartasi ochiladi. «Yangi bosqich» — liniya oxiriga qo'shiladi.",
+          "Ko'rish uchun «Ish doskasi» ruxsati, o'zgartirish uchun shu sahifada «yaratish» ruxsati kerak.",
+        ],
+      },
+      {
+        h: "Qachon boshlanadi",
+        points: [
+          "«Darhol» — naryad ochilishi bilan navbatga tushadi (oldingi xatti-harakat; mavjud 7 bosqich shunday).",
+          "«Oldingi topshirgach» — oldingi bosqich nechta dona topshirgan bo'lsa, shuncha ishlash mumkin. Masalan, Kesish 2 ta kesdi — Armirlash 2 tasini qiladi, keyin yana kutadi. Yangi bosqich odatda shunday.",
+          "«Oldingi tugagach» — oldingi bosqich to'liq tugamaguncha boshlanmaydi.",
+          "Kutayotgan kartochka navbat oxirida xira ko'rinadi: «Kutilmoqda: Kesish 2/5», «Boshlash» tugmasi o'rniga «Kutilmoqda». Umumiy jadvalda — «kutadi».",
+        ],
+        tip: "Shart darhol amal qiladi, ochiq naryadlarga ham. Nofaol bosqich hech kimni to'xtatmaydi.",
+      },
+      {
+        h: "Sifat nazorati ro'yxati",
+        points: [
+          "Bosqich kartasida «Tekshiruv qo'shish»: nomi, turi — «Ha / yo'q» yoki «O'lchov» (birlik, kamida, ko'pi bilan), majburiy yoki yo'q.",
+          "Naryad ochilganda ro'yxat har bir naryadning shu bosqichiga ko'chiriladi. Keyin qo'shilgan qator hali boshlanmagan naryadlarga ham tushadi; tahrir eski yozuvlarni o'zgartirmaydi.",
+          "Bitta naryad uchun alohida tekshiruv: kartochkadagi «Sifat nazorati» → «Shu naryadga tekshiruv qo'shish» (usta).",
+        ],
+      },
+      {
+        h: "Ishchi nima qiladi",
+        steps: [
+          "Kartochkada «Sifat nazorati 0/3» tugmasini bosadi.",
+          "«Ha» yoki «Yo'q»ni bosadi, o'lchovni yozib «Saqlash».",
+          "Chegaradan chiqqan o'lchov qizil bo'ladi; «Yo'q» yoki nosoz o'lchovda sababini yozadi — u loyiha tarixiga tushadi, Umumiy jadvalda qizil belgi chiqadi.",
+          "Majburiy tekshiruvlar to'ldirilmaguncha «Tugatish» o'rniga ro'yxat ochiladi. «To'xtatish» uchun tekshiruv shart emas.",
+        ],
+      },
+    ],
+    faq: [
+      ["Ishchi «Boshlash»ni bosa olmayapti, «Kutilmoqda» deyapti.", "Bosqich oldingisini kutyapti. Oldingi bosqich dona topshirsin yoki Sozlamalar → Bosqichlar'da shartni «Darhol» qiling."],
+      ["Tekshiruv qo'shdim, lekin ishlayotgan naryadda yo'q.", "Boshlangan bosqichga yangi tekshiruv qo'shilmaydi. Kerak bo'lsa, kartochkadagi «Sifat nazorati»dan shu naryadga qo'shing."],
+      ["Nosoz tekshiruv «Tugatish»ni to'xtatadimi?", "Yo'q: sababi yozilgan bo'lsa, ish davom etadi; usta loyiha tarixida ko'radi. Faqat to'ldirilmagan majburiy tekshiruv to'xtatadi."],
     ],
   },
 ];
