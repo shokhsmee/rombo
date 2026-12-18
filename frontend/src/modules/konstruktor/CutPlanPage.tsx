@@ -93,5 +93,6 @@ const PIECE_TONE: Record<string, string> = {
   sash: "bg-ok-soft text-ok",
   door_sash: "bg-done-soft text-done",
   mullion: "bg-warn-soft text-warn",
+  door_mullion: "bg-warn-soft text-warn",
   bead: "bg-info-soft text-info",
 };

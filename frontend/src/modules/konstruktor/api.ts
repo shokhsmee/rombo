@@ -23,6 +23,7 @@ export type SystemListItem = {
 export const PARAMS = [
   "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance", "sash_overlap",
   "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "slide_overlap", "shtulp_gap", "shtulp_deduction",
+  "reinforcement_deduction", "sill_overhang",
 ] as const;
 export type ParamKey = (typeof PARAMS)[number];
 /** Sash outer size the hardware allows; 0 = no limit. */

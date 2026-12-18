@@ -11,7 +11,7 @@ import type { EnginePiece, LambriStrips, Preview, Priced } from "./api";
 
 const ROLE_LABEL: Record<string, string> = {
   frame: "Rom (L)", sash: "Tabaqa (Z)", door_sash: "Eshik tabaqasi", sliding_sash: "Razdvijnoy tabaqa", mullion: "Impost (T)",
-  shtulp: "Shtulp", bead: "Shtapik",
+  door_mullion: "Eshik imposti", shtulp: "Shtulp", bead: "Shtapik", reinforcement: "Armatura",
 };
 
 export function ResultPanel({ preview, busy, currency, projectId }: {

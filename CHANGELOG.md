@@ -3,6 +3,13 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- `add-quote-sheet-lines` (Part A): the konstruktor now counts the quote sheet's lines that it used to leave to hand —
+  roles **Burchaklar (yolka)** (4 per frame and per sash), **O'rta rezina** (opening perimeter, m), **Armatura**
+  (steel inside frame/sash/impost/shtulp, cut in the Raskroy, system value «Armatura ayirmasi»), **Eshik imposti**
+  (impost bars of a door block) and **Demontaj** (per construction); in the editor a **Podokonnik** line (price-list
+  item + length, default width + «Podokonnik ustamasi», priced per metre or per piece by its unit) and a **Demontaj**
+  switch; both in the Chizma PDF. Nothing changes until a system maps the new roles. Why: the RAMA sheet and the
+  workshop's video price these lines; the ERP did not, so estimates were short.
 - `add-shop-floor` (phase 1): new page **Ish doskasi** (`/shop-floor`, page key `shop_floor`) — a tablet board for
   production workers. A Loyiha moving to "Ishlab chiqarishda" opens a naryad `NR-00001` (its pieces, one bosqich per
   Uchastka: Kesish … Qadoqlash); the worker picks the Uchastka, sees its queue by deadline and presses Boshlash /

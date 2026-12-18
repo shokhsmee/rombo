@@ -35,14 +35,22 @@ ZERO = Decimal("0")
 PARAM_FIELDS = ("frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance",
                 "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
                 "slide_overlap", "shtulp_gap", "shtulp_deduction", "sash_min_width", "sash_max_width",
-                "sash_min_height", "sash_max_height")
+                "sash_min_height", "sash_max_height", "reinforcement_deduction", "sill_overhang")
+METRE_UNITS = {"м", "m", "метр", "metr", "пм", "п.м", "п/м", "pm"}
+
+
+def is_metre(unit: str) -> bool:
+    """A sill line sold by the metre ("м", "п.м") rather than as a piece ("шт")."""
+    return unit.strip().lower().rstrip(".") in METRE_UNITS
 
 
 # ------------------------------------------------------------------ profile systems
 
 
 def params_of(system: ProfileSystem) -> engine.Params:
-    return engine.Params(**{f: float(getattr(system, f)) for f in PARAM_FIELDS})
+    roles = {it.role for it in system.items.all()}
+    return engine.Params(**{f: float(getattr(system, f)) for f in PARAM_FIELDS},
+                         reinforce=Role.REINFORCEMENT in roles, door_mullion=Role.DOOR_MULLION in roles)
 
 
 def _check_items(system: ProfileSystem, items: list[dict]) -> None:
@@ -144,6 +152,9 @@ def evaluate(system: ProfileSystem, design: dict) -> dict:
     except engine.EngineError as e:
         raise _design_error(e) from e
     out = res.as_dict()
+    if out["sill"] and not PriceListItem.objects.filter(pk=out["sill"]["item"],
+                                                         price_list_id=system.price_list_id).exists():
+        raise ValidationFailed(f"Podokonnik «{system.price_list.name}» narx ro'yxatidan bo'lsin", field="design.sill")
     default_glass = system.default_glass_id
     for g in out["glass"]:
         g["item"] = g["item"] or default_glass
@@ -169,6 +180,7 @@ def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
     qty: dict[int, Decimal] = defaultdict(lambda: ZERO)
     why: dict[int, set] = defaultdict(set)
     pieces: dict[int, list] = defaultdict(list)  # price item → pieces to cut
+    sills: dict[int, list] = defaultdict(lambda: [ZERO, 0])  # price item → [metres, pieces]
     bar_of: dict[int, ProfileSystem] = {}
     unmapped: dict[str, dict] = {}
     area, count_total = ZERO, 0
@@ -188,6 +200,8 @@ def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
             if not role_pieces:
                 continue
             mapped = maps.get((system.pk, role))
+            if not mapped and role == Role.DOOR_MULLION:  # the role was unmapped after the result was made
+                mapped = maps.get((system.pk, Role.MULLION))
             if not mapped:
                 miss(f"{system.pk}:{role}", f"{Role(role).label} ({system.name})",
                      _q(sum(p["length"] for p in role_pieces)) / 1000 * count, "m")
@@ -206,6 +220,10 @@ def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
                 why[g["item"]].add("Oyna")
             else:
                 miss(f"{system.pk}:glass", f"Oyna — tanlanmagan ({system.name})", _q(g["m2"]) * count, "m²")
+        if res.get("sill"):
+            s = sills[res["sill"]["item"]]
+            s[0] += _q(res["sill"]["length"]) / 1000 * count
+            s[1] += count
         # a net is asked for by hand, so it must not vanish from the price when the system has no row for it
         nets = res["counts"].get("net", 0)
         if nets and not maps.get((system.pk, Role.NET)):
@@ -237,6 +255,11 @@ def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
         plan["keep_min"] = float(s.offcut_min_mm) if s.offcuts_enabled else None
         cut_plans[item_id] = plan
         qty[item_id] += plan["count"]
+
+    for it in PriceListItem.objects.filter(pk__in=sills):
+        metres, n = sills[it.pk]
+        qty[it.pk] += metres if is_metre(it.unit) else n
+        why[it.pk].add("Podokonnik")
 
     rounding = {m.price_list_item_id: m.round_up for ms in maps.values() for m in ms}
     items = {it.pk: it for it in PriceListItem.objects.filter(pk__in=qty).select_related("price_list")}
@@ -395,6 +418,8 @@ def drawing_pdf(project, *, construction_id: int | None = None, dims: str = "all
         raise ValidationFailed("Loyihada konstruksiya yo'q")
     glass_ids = {g["item"] for c in rows for g in c.result["glass"] if g["item"]}
     glass_names = dict(PriceListItem.objects.filter(pk__in=glass_ids).values_list("pk", "name"))
+    sill_ids = {c.result["sill"]["item"] for c in rows if c.result.get("sill")}
+    sill_names = dict(PriceListItem.objects.filter(pk__in=sill_ids).values_list("pk", "name"))
     systems = {c.system_id: c.system for c in rows}
     sliding = {c.system_id for c in rows if c.result["counts"].get("sliding")}
     warnings = [f"«{s.name}» o'lchamlarini sex hali tasdiqlamagan — kesishdan oldin tekshiring."
@@ -417,7 +442,7 @@ def drawing_pdf(project, *, construction_id: int | None = None, dims: str = "all
                             result=c.result, params=params_of(c.system)) for c in rows],
         summary=(project_price_lines(project) if construction_id is None
                  else price_lines([(c.system, c.result, c.count, c.code) for c in rows])),
-        glass_names=glass_names, warnings=warnings, dims=dims)
+        glass_names=glass_names, sill_names=sill_names, warnings=warnings, dims=dims)
     name = f"Chizma-{project.code}" + (f"-{rows[0].code}" if construction_id is not None else "")
     return f"{name}.pdf", drawing.build_pdf(data)
 

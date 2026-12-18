@@ -14,7 +14,7 @@ const H = 46;
 /** Light tints per profile role; the outline and the numbers carry the meaning, the tint only helps. */
 const TINT: Record<string, string> = {
   frame: "#dce8f8", sash: "#dcf0e1", door_sash: "#ebe2f6", sliding_sash: "#e6f0dc", mullion: "#fbe8cc",
-  shtulp: "#f6dede", bead: "#dff0f5",
+  door_mullion: "#fbe8cc", shtulp: "#f6dede", bead: "#dff0f5", reinforcement: "#e4e4e4",
 };
 
 const short = (label: string) => label.replace(/KS-0*(\d+)/g, "KS-$1").replace(/ — /g, " ");
