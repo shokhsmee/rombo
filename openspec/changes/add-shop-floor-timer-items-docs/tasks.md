@@ -3,14 +3,14 @@
 ## This change
 - [x] 1. User's answers: timer on each card; 1-2-3-4 = items of the order; instructions + drawing + help
 - [x] 2. Archive `add-shop-floor` (phase 1); move its backlog and open questions here
-- [ ] 3. Models + migrations: `seconds_spent`, `instructions`, `WorkOrderItem`, `OperationItem`, `WorkstationFile`,
+- [x] 3. Models + migrations: `seconds_spent`, `instructions`, `WorkOrderItem`, `OperationItem`, `WorkstationFile`,
        `TimeLog.items`; data migration for live naryads
-- [ ] 4. Services: items at opening, per-item counts in pause / finish, time spent on close, station files
-- [ ] 5. Selectors / API: board (now, items, time, instructions), docs, drawing PDF, files; station files
-- [ ] 6. API tests (items from lines and constructions, per-item counts, time, docs rights, station files)
-- [ ] 7. Frontend: card timer, item chips + per-item steppers, Ko'rsatma / Chizma / Yordam sheets, overview time
-- [ ] 8. Qo'llanma chapter, CHANGELOG
-- [ ] 9. Backend suite, `tsc -b` + build, browser check (tablet size)
+- [x] 4. Services: items at opening, per-item counts in pause / finish, time spent on close, station files
+- [x] 5. Selectors / API: board (now, items, time, instructions), docs, drawing PDF, files; station files
+- [x] 6. API tests (items from lines and constructions, per-item counts, time, docs rights, station files)
+- [x] 7. Frontend: card timer, item chips + per-item steppers, Ko'rsatma / Chizma / Yordam sheets, overview time
+- [x] 8. Qo'llanma chapter, CHANGELOG
+- [x] 9. Backend suite, `tsc -b` + build, browser check (tablet size)
 
 ## Later (from add-shop-floor)
 ### Master's view

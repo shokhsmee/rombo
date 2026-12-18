@@ -1,13 +1,31 @@
 from rest_framework import serializers
 
-from apps.production.models import Operation, PauseReason, WorkOrder, Workstation
+from apps.production.models import Operation, PauseReason, WorkOrder, Workstation, WorkstationFile
 from apps.projects.models import Project
 
 
 class WorkstationSerializer(serializers.ModelSerializer):
     class Meta:
         model = Workstation
-        fields = ["id", "name", "sort_order", "is_active"]
+        fields = ["id", "name", "sort_order", "is_active", "instructions"]
+
+
+class WorkstationFileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkstationFile
+        fields = ["id", "name", "size", "created_at"]
+
+
+class UploadSerializer(serializers.Serializer):
+    file = serializers.FileField()
+
+
+class ItemCountSerializer(serializers.Serializer):
+    """One naryad item's count in a press (add-shop-floor-timer-items-docs D3)."""
+
+    item = serializers.IntegerField()
+    qty_done = serializers.IntegerField(min_value=0, default=0)
+    qty_scrap = serializers.IntegerField(min_value=0, default=0)
 
 
 class OperationSerializer(serializers.ModelSerializer):
@@ -27,6 +45,7 @@ class OperationSerializer(serializers.ModelSerializer):
             "qty_done",
             "qty_scrap",
             "qty_left",
+            "seconds_spent",
             "started_at",
             "finished_at",
         ]
@@ -77,9 +96,11 @@ class PauseSerializer(serializers.Serializer):
         choices=PauseReason.choices, required=False, allow_blank=True, default=""
     )
     note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    items = ItemCountSerializer(many=True, required=False)
 
 
 class FinishSerializer(serializers.Serializer):
-    qty_done = serializers.IntegerField(min_value=0)
+    qty_done = serializers.IntegerField(min_value=0, default=0)
     qty_scrap = serializers.IntegerField(min_value=0, default=0)
     note = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+    items = ItemCountSerializer(many=True, required=False)

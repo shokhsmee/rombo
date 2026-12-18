@@ -1,8 +1,13 @@
 // Ish doskasi (add-shop-floor, design D5/D8): the workers' board, tablet-first. Pick the Uchastka (the tablet
 // remembers it), see its queue by deadline, press Boshlash / To'xtatish / Tugatish. Big targets, no hover-only
 // controls, counts with +/− steppers. Lives outside the office Shell in its own minimal frame.
+// add-shop-floor-timer-items-docs: a running clock on each card, counts per item (1, 2, 3…), the order's Chizma,
+// the Uchastka's Ko'rsatma and a Yordam sheet.
 import dayjs from "dayjs";
-import { CirclePause, CirclePlay, CircleCheck, LayoutGrid, LogOut, Minus, Plus, Radio, TriangleAlert, Undo2, UserRound } from "lucide-react";
+import {
+  BookOpen, CircleCheck, CircleHelp, CirclePause, CirclePlay, LayoutGrid, LogOut, Minus, PencilRuler, Plus, Radio, Timer,
+  TriangleAlert, Undo2, UserRound,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -15,7 +20,12 @@ import { fmtDate } from "@/lib/format";
 import { useLiveConnected, useLiveSocket } from "@/lib/live";
 import { notifyError, notifyOk } from "@/lib/notify";
 
-import { useBoard, useCandidates, useOpenNaryad, usePress, type Board, type Card, type OpStatus, type OverviewOrder } from "./api";
+import {
+  useBoard, useCandidates, useOpenNaryad, usePress, type Board, type Card, type CardItem, type ItemCount, type OpStatus,
+  type OverviewOrder, type Station,
+} from "./api";
+import { elapsed, fmtDur, Tap, useServerNow } from "./parts";
+import { ChizmaDialog, HelpDialog, InstructionsDialog } from "./ShopFloorDocs";
 
 const STATION_KEY = "rombo.shopfloor.station";
 const ALL = 0; // "Umumiy": the master's overview of every naryad
@@ -61,6 +71,7 @@ function Frame({ children }: { children: ReactNode }) {
   useLiveSocket(!!me);
   const connected = useLiveConnected();
   const kiosk = !!me?.shop_floor_mode;
+  const [help, setHelp] = useState(false);
   return (
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5 md:px-6">
@@ -79,12 +90,16 @@ function Frame({ children }: { children: ReactNode }) {
               <Undo2 className="size-4" strokeWidth={1.75} /> ERP
             </Link>
           )}
+          <Tap tone="ghost" size="md" onClick={() => setHelp(true)} label="Yordam">
+            <CircleHelp className="size-5" strokeWidth={1.75} /><span className="hidden md:inline">Yordam</span>
+          </Tap>
           <Tap tone="ghost" size="md" onClick={() => { logout(); navigate("/login"); }}>
             <LogOut className="size-4" strokeWidth={1.75} /> Chiqish
           </Tap>
         </div>
       </header>
       <main className="min-w-0 flex-1 px-4 py-4 md:px-6">{children}</main>
+      {help && <HelpDialog onClose={() => setHelp(false)} />}
     </div>
   );
 }
@@ -128,10 +143,13 @@ function BoardView() {
         </section>
       )}
       {stationId === ALL ? (
-        <Overview orders={data.orders} onPick={setStation} stations={data.workstations} />
+        <Overview orders={data.orders} onPick={setStation} stations={data.workstations} skew={data.skew} />
       ) : (
         <section className="grid gap-2">
-          <h2 className="t-h2">{current?.name} — navbat <span className="text-muted">({data.queue.length})</span></h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="t-h2">{current?.name} — navbat <span className="text-muted">({data.queue.length})</span></h2>
+            {current && <InstructionsButton station={current} />}
+          </div>
           {data.queue.length === 0 ? <Empty>Bu uchastkada navbat bo'sh.</Empty> : (
             <div className="grid gap-3 lg:grid-cols-2">
               {data.queue.filter((c) => !c.mine).map((c) => <OpCard key={c.id} card={c} board={data} />)}
@@ -179,10 +197,73 @@ function Progress({ done, scrap, planned }: { done: number; scrap: number; plann
   );
 }
 
+/** Ko'rsatma of an Uchastka: shown when there is something to read, or to the master who writes it. */
+function InstructionsButton({ station, size = "md" }: { station: Station; size?: "md" }) {
+  const can = useCan("shop_floor");
+  const [open, setOpen] = useState(false);
+  const has = !!station.instructions || station.files.length > 0;
+  if (!has && !can.create) return null;
+  return (
+    <>
+      <Tap tone="ghost" size={size} onClick={() => setOpen(true)}>
+        <BookOpen className="size-5" strokeWidth={1.75} /> Ko'rsatma
+        {station.files.length > 0 && <span className="rounded-full bg-sunk px-2 py-0.5 text-xs tabular">{station.files.length}</span>}
+      </Tap>
+      {open && <InstructionsDialog station={station} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** The card's clock (design D1): time spent on the bosqich by everyone, ticking while someone is on it. */
+function CardTimer({ card, skew }: { card: Card; skew: number }) {
+  const running = card.workers.length > 0;
+  const now = useServerNow(skew, running);
+  const total = elapsed(card.seconds_spent, card.workers.map((w) => w.since), now);
+  if (!running && total < 1) return null;
+  return (
+    <p className={`flex flex-wrap items-center gap-x-3 gap-y-1 ${running ? "text-accent-ink" : card.status === "paused" ? "text-warn" : "text-muted"}`}>
+      <span className="inline-flex items-center gap-1.5" title="Shu bosqichga ketgan jami vaqt">
+        <Timer className={`size-5 ${running ? "animate-pulse" : ""}`} strokeWidth={1.75} />
+        <b className="text-2xl font-semibold tabular">{fmtDur(total)}</b>
+      </span>
+      {card.mine && <span className="text-sm">siz: <b className="tabular">{fmtDur(elapsed(0, [card.mine.since], now))}</b></span>}
+      {!running && card.status === "paused" && <span className="text-sm">to'xtatilgan</span>}
+    </p>
+  );
+}
+
+/** Items 1, 2, 3… of the order with this bosqich's counts; a tap opens the item's drawing. */
+function ItemChips({ items, onOpen }: { items: CardItem[]; onOpen: (id: number) => void }) {
+  return (
+    <ul className="flex flex-wrap gap-1.5">
+      {items.map((i) => {
+        const full = i.qty_left === 0, some = i.qty_done + i.qty_scrap > 0;
+        return (
+          <li key={i.id}>
+            <button type="button" onClick={() => onOpen(i.id)} title={`${i.no}. ${i.label}${i.size_label ? ` · ${i.size_label}` : ""}`}
+              className={`press flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-1 text-left text-sm ${
+                full ? "border-ok/30 bg-ok-soft text-ok" : some ? "border-accent/30 bg-accent-soft text-accent-ink" : "border-line bg-surface hover:border-line-strong"}`}>
+              <span className="grid size-7 place-items-center rounded-lg bg-surface/70 text-sm font-semibold tabular ring-1 ring-line">{i.no}</span>
+              <span className="grid leading-tight">
+                <span className="max-w-44 truncate font-medium">{i.label}</span>
+                <span className="text-xs tabular opacity-80">
+                  {i.qty_done}/{i.qty}{i.qty_scrap > 0 && ` · ${i.qty_scrap}✕`}{i.size_label && ` · ${i.size_label}`}
+                </span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function OpCard({ card, board, highlight }: { card: Card; board: Board; highlight?: boolean }) {
   const can = useCan("shop_floor");
   const press = usePress();
   const [dialog, setDialog] = useState<"pause" | "finish" | null>(null);
+  const [chizma, setChizma] = useState<number | 0 | null>(null); // item id, 0 = the first drawn one
+  const station = board.workstations.find((w) => w.id === card.workstation.id);
   const wo = card.work_order;
   const p = wo.project;
   // the previous stage has handed over no more than this one already used: workers may be waiting on it
@@ -202,7 +283,8 @@ function OpCard({ card, board, highlight }: { card: Card; board: Board; highligh
           {p.deadline && <Pill tone={deadlineTone(p.deadline)}>Muddat {fmtDate(p.deadline)}</Pill>}
         </div>
       </div>
-      {wo.items_text && <p className="text-base">{wo.items_text}</p>}
+      {card.items.length > 0 ? <ItemChips items={card.items} onOpen={setChizma} />
+        : wo.items_text && <p className="text-base">{wo.items_text}</p>}
       {wo.notes && <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">{wo.notes}</p>}
 
       <div className="grid gap-1.5">
@@ -220,6 +302,8 @@ function OpCard({ card, board, highlight }: { card: Card; board: Board; highligh
           </p>
         )}
       </div>
+
+      <CardTimer card={card} skew={board.skew} />
 
       {card.workers.length > 0 && (
         <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted">
@@ -240,33 +324,18 @@ function OpCard({ card, board, highlight }: { card: Card; board: Board; highligh
           </Tap>
         )
       )}
+      <div className="flex flex-wrap gap-2">
+        <Tap tone="ghost" size="md" className="flex-1" onClick={() => setChizma(0)}>
+          <PencilRuler className="size-5" strokeWidth={1.75} /> Chizma
+        </Tap>
+        {station && highlight && <InstructionsButton station={station} />}
+      </div>
+      {chizma !== null && (
+        <ChizmaDialog workOrderId={wo.id} title={`${wo.code} · ${p.name}`} startItem={chizma || undefined} onClose={() => setChizma(null)} />
+      )}
       {dialog === "finish" && <FinishDialog card={card} onClose={() => setDialog(null)} />}
       {dialog === "pause" && <PauseDialog card={card} reasons={board.pause_reasons} onClose={() => setDialog(null)} />}
     </article>
-  );
-}
-
-const TONE: Record<string, string> = {
-  primary: "bg-accent text-white hover:bg-accent-ink",
-  ok: "bg-ok text-white hover:opacity-90",
-  ghost: "border border-line-strong bg-surface text-ink hover:bg-ground",
-};
-const SIZE = {
-  lg: "h-16 w-full gap-2.5 rounded-xl text-lg", // the card's main press: 64 px, the whole cell
-  md: "h-12 gap-2 rounded-xl px-5 text-base", // dialog footers, the header
-  sq: "size-14 rounded-xl", // +/− of a stepper
-};
-
-/** A button sized for gloves (the office Button is 36 px). */
-function Tap({ tone, size = "lg", busy, disabled, onClick, label, children }: {
-  tone: keyof typeof TONE; size?: keyof typeof SIZE; busy?: boolean; disabled?: boolean; onClick: () => void;
-  label?: string; children: ReactNode;
-}) {
-  return (
-    <button type="button" onClick={onClick} disabled={disabled || busy} aria-label={label}
-      className={`press inline-flex shrink-0 items-center justify-center font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${SIZE[size]} ${TONE[tone]}`}>
-      {busy && <Spinner className="size-5" />}{children}
-    </button>
   );
 }
 
@@ -289,7 +358,57 @@ function Stepper({ label, value, onChange, max, tone = "" }: { label: string; va
   );
 }
 
+/** Items still open on this bosqich: the ones a press can count (design D3). */
+const openItems = (card: Card) => card.items.filter((i) => i.qty_left > 0);
+
+function ItemHead({ item }: { item: CardItem }) {
+  return (
+    <p className="flex items-center gap-2 text-base">
+      <span className="grid size-8 place-items-center rounded-lg bg-sunk font-semibold tabular">{item.no}</span>
+      <span className="min-w-0 flex-1 truncate font-semibold">{item.label}</span>
+      <span className="text-sm text-muted tabular">qoldi {item.qty_left}</span>
+    </p>
+  );
+}
+
 function FinishDialog({ card, onClose }: { card: Card; onClose: () => void }) {
+  const items = openItems(card);
+  if (items.length > 1) return <FinishItemsDialog card={card} items={items} onClose={onClose} />;
+  return <FinishOneDialog card={card} onClose={onClose} />;
+}
+
+/** Several items left: brak per item, the rest of each is "tayyor". */
+function FinishItemsDialog({ card, items, onClose }: { card: Card; items: CardItem[]; onClose: () => void }) {
+  const press = usePress();
+  const [scrap, setScrap] = useState<Record<number, number>>({});
+  const body: ItemCount[] = items.map((i) => ({ item: i.id, qty_scrap: scrap[i.id] ?? 0, qty_done: i.qty_left - (scrap[i.id] ?? 0) }));
+  const done = body.reduce((s, x) => s + x.qty_done, 0);
+  const submit = () => press.mutate({ id: card.id, verb: "finish", body: { items: body } }, {
+    onSuccess: () => { notifyOk(`Tugadi: ${card.work_order.code} · ${card.workstation.name}`); onClose(); },
+  });
+  return (
+    <Dialog open onClose={onClose} title={`Tugatish — ${card.workstation.name}`} width="max-w-2xl"
+      footer={<>
+        <Tap tone="ghost" size="md" onClick={onClose}>Bekor</Tap>
+        <Tap tone="ok" size="md" busy={press.isPending} onClick={submit}><CircleCheck className="size-5" /> Tugatish</Tap>
+      </>}>
+      <p className="text-base">{card.work_order.code} · {card.work_order.project.name}</p>
+      <p className="rounded-xl bg-ok-soft px-4 py-3 text-ok">Tayyor: <b className="text-2xl tabular">{done}</b> dona</p>
+      <div className="grid gap-3">
+        {items.map((i) => (
+          <div key={i.id} className="grid gap-2 rounded-xl border border-line p-3">
+            <ItemHead item={i} />
+            <Stepper label="Brak (yaroqsiz)" value={scrap[i.id] ?? 0} onChange={(v) => setScrap({ ...scrap, [i.id]: v })} max={i.qty_left} tone="text-bad" />
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-muted">Qisman topshirmoqchi bo'lsangiz — «To'xtatish».</p>
+      <ErrorNote error={press.error ? apiError(press.error).message : null} />
+    </Dialog>
+  );
+}
+
+function FinishOneDialog({ card, onClose }: { card: Card; onClose: () => void }) {
   const press = usePress();
   const [scrap, setScrap] = useState(0);
   const done = Math.max(card.qty_left - scrap, 0);
@@ -315,14 +434,21 @@ function FinishDialog({ card, onClose }: { card: Card; onClose: () => void }) {
 
 function PauseDialog({ card, reasons, onClose }: { card: Card; reasons: Board["pause_reasons"]; onClose: () => void }) {
   const press = usePress();
+  const items = openItems(card);
+  const perItem = items.length > 1;
   const [reason, setReason] = useState(reasons[0]?.value ?? "");
   const [done, setDone] = useState(0);
   const [scrap, setScrap] = useState(0);
-  const submit = () => press.mutate({ id: card.id, verb: "pause", body: { qty_done: done, qty_scrap: scrap, reason } }, {
+  const [counts, setCounts] = useState<Record<number, [number, number]>>({}); // item → [tayyor, brak]
+  const of = (id: number) => counts[id] ?? [0, 0];
+  const body = perItem
+    ? { reason, items: items.map((i) => ({ item: i.id, qty_done: of(i.id)[0], qty_scrap: of(i.id)[1] })).filter((x) => x.qty_done || x.qty_scrap) }
+    : { qty_done: done, qty_scrap: scrap, reason };
+  const submit = () => press.mutate({ id: card.id, verb: "pause", body }, {
     onSuccess: () => { notifyOk("To'xtatildi"); onClose(); },
   });
   return (
-    <Dialog open onClose={onClose} title={`To'xtatish — ${card.workstation.name}`} width="max-w-lg"
+    <Dialog open onClose={onClose} title={`To'xtatish — ${card.workstation.name}`} width={perItem ? "max-w-3xl" : "max-w-lg"}
       footer={<>
         <Tap tone="ghost" size="md" onClick={onClose}>Bekor</Tap>
         <Tap tone="primary" size="md" busy={press.isPending} onClick={submit}><CirclePause className="size-5" /> To'xtatish</Tap>
@@ -338,8 +464,26 @@ function PauseDialog({ card, reasons, onClose }: { card: Card; reasons: Board["p
           ))}
         </div>
       </div>
-      <Stepper label="Shu paytgacha tayyor" value={done} onChange={(v) => setDone(Math.min(v, card.qty_left - scrap))} max={card.qty_left} />
-      <Stepper label="Brak (yaroqsiz)" value={scrap} onChange={(v) => setScrap(Math.min(v, card.qty_left - done))} max={card.qty_left} tone="text-bad" />
+      {perItem ? (
+        <div className="grid gap-3">
+          <span className="text-sm font-medium">Shu paytgacha — har bir buyum</span>
+          {items.map((i) => {
+            const [d, sc] = of(i.id);
+            return (
+              <div key={i.id} className="grid gap-2 rounded-xl border border-line p-3">
+                <ItemHead item={i} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Stepper label="Tayyor" value={d} onChange={(v) => setCounts({ ...counts, [i.id]: [Math.min(v, i.qty_left - sc), sc] })} max={i.qty_left} />
+                  <Stepper label="Brak" value={sc} onChange={(v) => setCounts({ ...counts, [i.id]: [d, Math.min(v, i.qty_left - d)] })} max={i.qty_left} tone="text-bad" />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : <>
+        <Stepper label="Shu paytgacha tayyor" value={done} onChange={(v) => setDone(Math.min(v, card.qty_left - scrap))} max={card.qty_left} />
+        <Stepper label="Brak (yaroqsiz)" value={scrap} onChange={(v) => setScrap(Math.min(v, card.qty_left - done))} max={card.qty_left} tone="text-bad" />
+      </>}
       <ErrorNote error={press.error ? apiError(press.error).message : null} />
     </Dialog>
   );
@@ -347,9 +491,10 @@ function PauseDialog({ card, reasons, onClose }: { card: Card; reasons: Board["p
 
 // ------------------------------------------------------------------ overview (the master's view)
 
-function Overview({ orders, stations, onPick }: { orders: OverviewOrder[]; stations: Board["workstations"]; onPick: (id: number) => void }) {
+function Overview({ orders, stations, onPick, skew }: { orders: OverviewOrder[]; stations: Board["workstations"]; onPick: (id: number) => void; skew: number }) {
   const can = useCan("shop_floor");
   const [open, setOpen] = useState(false);
+  const now = useServerNow(skew, orders.some((o) => o.operations.some((x) => x.running_since.length > 0)));
   return (
     <section className="grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -383,7 +528,16 @@ function Overview({ orders, stations, onPick }: { orders: OverviewOrder[]; stati
                     const op = o.operations.find((x) => x.workstation === s.name);
                     return (
                       <td key={s.id} className="px-2 py-2.5 text-center">
-                        {op ? <Pill tone={OP_TONE[op.status]}>{op.qty_done}/{op.qty_planned}{op.qty_scrap > 0 && ` · ${op.qty_scrap}✕`}</Pill> : <span className="text-faint">—</span>}
+                        {op ? (
+                          <span className="inline-grid justify-items-center gap-0.5">
+                            <Pill tone={OP_TONE[op.status]}>{op.qty_done}/{op.qty_planned}{op.qty_scrap > 0 && ` · ${op.qty_scrap}✕`}</Pill>
+                            {(op.seconds_spent > 0 || op.running_since.length > 0) && (
+                              <span className={`text-xs tabular ${op.running_since.length ? "text-accent-ink" : "text-muted"}`}>
+                                {fmtDur(elapsed(op.seconds_spent, op.running_since, now))}
+                              </span>
+                            )}
+                          </span>
+                        ) : <span className="text-faint">—</span>}
                       </td>
                     );
                   })}

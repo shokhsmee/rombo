@@ -5,12 +5,16 @@ import { createPortal } from "react-dom";
 import { Spinner } from "@/components/ui";
 import { notifyError } from "@/lib/notify";
 
-import { downloadProjectFile, mimeOf, projectFileUrl, type ProjectFile } from "./api";
+import { downloadProjectFile, mimeOf, projectFileUrl, type FileRef } from "./api";
 
-/** Full-screen viewer for a Loyiha's drawings: images and PDF, with ‹ › between the viewable files. */
-export function FileViewer({ projectId, files, start, onClose }: {
-  projectId: number; files: ProjectFile[]; start: number; onClose: () => void;
+/** Full-screen viewer for a Loyiha's drawings: images and PDF, with ‹ › between the viewable files. Files stored
+ * elsewhere (the Ish doskasi's) pass their own `load` (a blob URL) and `download`. */
+export function FileViewer({ projectId, files, start, onClose, load, download }: {
+  projectId?: number; files: FileRef[]; start: number; onClose: () => void;
+  load?: (f: FileRef) => Promise<string>; download?: (f: FileRef) => Promise<void>;
 }) {
+  const loadUrl = load ?? ((x: FileRef) => projectFileUrl(projectId!, x));
+  const save = download ?? ((x: FileRef) => downloadProjectFile(projectId!, x));
   const [i, setI] = useState(start);
   const [url, setUrl] = useState<string | null>(null);
   const [zoom, setZoom] = useState(false);
@@ -27,7 +31,7 @@ export function FileViewer({ projectId, files, start, onClose }: {
     let made: string | null = null;
     setUrl(null);
     setZoom(false);
-    projectFileUrl(projectId, file)
+    loadUrl(file)
       .then((u) => { made = u; if (alive) setUrl(u); else URL.revokeObjectURL(u); })
       .catch((e) => { notifyError(e); close.current(); });
     return () => { alive = false; if (made) URL.revokeObjectURL(made); };
@@ -55,7 +59,7 @@ export function FileViewer({ projectId, files, start, onClose }: {
         <button type="button" className={btn} title="Yangi oynada ochish" disabled={!url} onClick={() => url && window.open(url, "_blank")}>
           <ExternalLink className="size-4" />
         </button>
-        <button type="button" className={btn} title="Yuklab olish" onClick={() => downloadProjectFile(projectId, f).catch(notifyError)}>
+        <button type="button" className={btn} title="Yuklab olish" onClick={() => save(f).catch(notifyError)}>
           <Download className="size-4" />
         </button>
         <button type="button" className={btn} title="Yopish (Esc)" onClick={onClose}><X className="size-5" /></button>

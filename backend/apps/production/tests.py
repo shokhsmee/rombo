@@ -330,3 +330,239 @@ def test_worker_cannot_open_naryad_or_edit_line(admin, api, on):
     ws = Workstation.objects.first()
     assert w.patch(f"{P}/workstations/{ws.pk}/", {"name": "X"}, format="json").status_code == 403
     assert admin.patch(f"{P}/workstations/{ws.pk}/", {"name": "Kesish 2"}, format="json").status_code == 200
+
+
+# ------------------------------------------------------------------ add-shop-floor-timer-items-docs
+
+K = f"{API}/konstruktor"
+WINDOW = {
+    "w": 1200,
+    "h": 1400,
+    "root": {
+        "split": "v",
+        "sizes": [600, 600],
+        "cells": [{"fill": "glass"}, {"fill": "glass", "sash": {"type": "tilt_turn", "hinge": "left"}}],
+    },
+}
+
+
+def _konstruktor_project(admin):
+    """A Loyiha drawn in Konstruktor: "Oshxona" × 2 and "Balkon" × 1, moved to production."""
+    c = admin.post(f"{API}/clients/", {"name": "Sardor Karimov"}, format="json").json()
+    p = admin.post(f"{API}/projects/", {"name": "Uy", "client_id": c["id"]}, format="json").json()
+    rows = admin.get(f"{K}/systems/").json()["items"]
+    sid = next(s for s in rows if s["name"] == "Rombo Termo 65")["id"]
+    for name, count in (("Oshxona", 2), ("Balkon", 1)):
+        r = admin.post(
+            f"{K}/constructions/",
+            {"project_id": p["id"], "system_id": sid, "design": WINDOW, "count": count, "name": name},
+            format="json",
+        )
+        assert r.status_code == 201, r.content
+    for s in ("confirmed", "production"):
+        assert (
+            admin.post(f"{API}/projects/{p['id']}/status/", {"status": s}, format="json").status_code == 200
+        )
+    return p
+
+
+def _card(w, op):
+    board = w.get(f"{P}/board/", {"workstation": op.workstation_id}).json()
+    return next(c for c in board["mine"] + board["queue"] if c["id"] == op.pk)
+
+
+def test_items_from_item_lines(admin, api, on):
+    p = _project(admin)
+    wo = _naryad(p["id"])
+    assert [(i.no, i.label, i.qty) for i in wo.items.all()] == [(1, "Termo 12.5 m²", 4), (2, "PVX 2 m²", 1)]
+    assert wo.qty == 5
+    w = _worker(admin, api)
+    items = _card(w, _op(wo))["items"]
+    assert [(i["no"], i["qty"], i["qty_left"], i["has_drawing"]) for i in items] == [
+        (1, 4, 4, False),
+        (2, 1, 1, False),
+    ]
+
+
+def test_items_from_konstruktor(admin, api, on):
+    p = _konstruktor_project(admin)
+    wo = _naryad(p["id"])
+    assert [
+        (i.no, i.label.split(" · ")[0], i.qty, i.construction_id is not None) for i in wo.items.all()
+    ] == [
+        (1, "Oshxona", 2, True),
+        (2, "Balkon", 1, True),
+    ]
+    assert wo.qty == 3 and wo.items.first().size_label.startswith("1200 × 1400")
+
+
+def test_per_item_pause_and_over(admin, api, on):
+    p = _project(admin)
+    wo = _naryad(p["id"])
+    op = _op(wo)
+    one, two = wo.items.order_by("no")
+    w = _worker(admin, api)
+    assert w.post(f"{P}/operations/{op.pk}/start/").status_code == 200
+    r = w.post(f"{P}/operations/{op.pk}/pause/", {"items": [{"item": two.pk, "qty_done": 2}]}, format="json")
+    assert r.status_code == 400 and "2-buyum" in r.json()["error"]["message"]
+    r = w.post(
+        f"{P}/operations/{op.pk}/pause/",
+        {"reason": "material", "items": [{"item": two.pk, "qty_done": 1}, {"item": one.pk, "qty_scrap": 1}]},
+        format="json",
+    )
+    assert r.status_code == 200, r.content
+    assert (r.json()["qty_done"], r.json()["qty_scrap"], r.json()["qty_left"]) == (1, 1, 3)
+    items = {i["no"]: i for i in _card(w, op)["items"]}
+    assert (items[1]["qty_left"], items[1]["qty_scrap"], items[2]["qty_left"]) == (3, 1, 0)
+    log = TimeLog.objects.get(operation=op)
+    assert {(x["no"], x["qty_done"], x["qty_scrap"]) for x in log.items} == {(2, 1, 0), (1, 0, 1)}
+    # an item of another naryad is refused
+    other = _naryad(_project(admin)["id"]).items.first()
+    assert w.post(f"{P}/operations/{op.pk}/start/").status_code == 200
+    r = w.post(
+        f"{P}/operations/{op.pk}/finish/", {"items": [{"item": other.pk, "qty_done": 1}]}, format="json"
+    )
+    assert r.status_code == 400
+
+
+def test_totals_fill_items_in_order(admin, api, on):
+    p = _project(admin)
+    wo = _naryad(p["id"])
+    op = _op(wo)
+    w = _worker(admin, api)
+    w.post(f"{P}/operations/{op.pk}/start/")
+    assert (
+        w.post(f"{P}/operations/{op.pk}/pause/", {"qty_done": 3, "qty_scrap": 1}, format="json").status_code
+        == 200
+    )
+    items = {i["no"]: (i["qty_done"], i["qty_scrap"]) for i in _card(w, op)["items"]}
+    assert items == {1: (3, 1), 2: (0, 0)}
+    w.post(f"{P}/operations/{op.pk}/start/")
+    r = w.post(f"{P}/operations/{op.pk}/finish/", {"qty_done": 1}, format="json")  # one tap: the rest
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    assert all(oi.qty_left == 0 for oi in op.item_counts.select_related("item"))
+
+
+def test_timer_counts_closed_logs_per_worker(admin, api, on):
+    from datetime import timedelta
+
+    p = _project(admin)
+    op = _op(_naryad(p["id"]))
+    a = _worker(admin, api, "usta1")
+    b = _worker(admin, api.__class__(), "usta2")
+    assert a.post(f"{P}/operations/{op.pk}/start/").status_code == 200
+    assert b.post(f"{P}/operations/{op.pk}/start/").status_code == 200
+    TimeLog.objects.filter(operation=op).update(started_at=op.logs.first().started_at - timedelta(minutes=10))
+    card = _card(a, op)
+    assert card["seconds_spent"] == 0 and len(card["workers"]) == 2 and card["mine"]
+    assert a.post(f"{P}/operations/{op.pk}/pause/", {}, format="json").status_code == 200
+    op.refresh_from_db()
+    assert 600 <= op.seconds_spent < 660
+    # b's finish closes b's own log: two workers × 10 minutes
+    assert b.post(f"{P}/operations/{op.pk}/finish/", {"qty_done": 5}, format="json").status_code == 200
+    op.refresh_from_db()
+    assert 1200 <= op.seconds_spent < 1320
+    assert "now" in a.get(f"{P}/board/").json()
+
+
+def test_overview_shows_time_and_running(admin, api, on):
+    p = _project(admin)
+    op = _op(_naryad(p["id"]))
+    w = _worker(admin, api)
+    w.post(f"{P}/operations/{op.pk}/start/")
+    row = next(o for o in admin.get(f"{P}/board/").json()["orders"] if o["project"]["id"] == p["id"])
+    cell = row["operations"][0]
+    assert cell["seconds_spent"] == 0 and len(cell["running_since"]) == 1
+
+
+def test_docs_for_a_worker_without_project_rights(admin, api, on):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    p = _konstruktor_project(admin)
+    up = SimpleUploadedFile("chizma.pdf", b"%PDF-1.4 test", content_type="application/pdf")
+    assert admin.post(f"{API}/projects/{p['id']}/files/", {"file": up}, format="multipart").status_code == 201
+    wo = _naryad(p["id"])
+    w = _worker(admin, api)
+    assert w.get(f"{API}/projects/{p['id']}/").status_code == 403  # no Loyiha right…
+    d = w.get(f"{P}/work-orders/{wo.pk}/docs/")  # …but the card's documents open
+    assert d.status_code == 200, d.content
+    d = d.json()
+    assert [i["no"] for i in d["items"]] == [1, 2]
+    c = d["items"][0]["construction"]
+    assert c["design"]["w"] == 1200 and c["widths"]["frame"] > 0 and c["result"]["glass"]
+    assert "price" not in str(d) and "sum" not in str(d).replace("'summary'", "")
+    f = d["files"][0]
+    r = w.get(f"{P}/work-orders/{wo.pk}/files/{f['id']}/")
+    assert r.status_code == 200 and b"".join(r.streaming_content).startswith(b"%PDF")
+    r = w.get(f"{P}/work-orders/{wo.pk}/drawing/", {"item": d["items"][1]["id"]})
+    assert r.status_code == 200 and r["Content-Type"] == "application/pdf" and r.content.startswith(b"%PDF")
+    # a file of another Loyiha is not reachable through this naryad
+    other = _konstruktor_project(admin)
+    up = SimpleUploadedFile("boshqa.pdf", b"%PDF-1.4 x", content_type="application/pdf")
+    fid = admin.post(f"{API}/projects/{other['id']}/files/", {"file": up}, format="multipart").json()["id"]
+    assert w.get(f"{P}/work-orders/{wo.pk}/files/{fid}/").status_code == 404
+
+
+def test_drawing_of_an_item_without_construction(admin, api, on):
+    p = _project(admin)
+    wo = _naryad(p["id"])
+    w = _worker(admin, api)
+    assert w.get(f"{P}/work-orders/{wo.pk}/drawing/", {"item": wo.items.first().pk}).status_code == 404
+    assert w.get(f"{P}/work-orders/{wo.pk}/docs/").json()["items"][0]["construction"] is None
+
+
+def test_station_instructions_master_only(admin, api, on):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    kes = Workstation.objects.get(name="Kesish")
+    w = _worker(admin, api)
+    up = SimpleUploadedFile("kesish.pdf", b"%PDF-1.4 k", content_type="application/pdf")
+    assert w.post(f"{P}/workstations/{kes.pk}/files/", {"file": up}, format="multipart").status_code == 403
+    assert w.patch(f"{P}/workstations/{kes.pk}/", {"instructions": "x"}, format="json").status_code == 403
+    r = admin.patch(
+        f"{P}/workstations/{kes.pk}/", {"instructions": "Arra: 5 mm.\nBurchak 45°"}, format="json"
+    )
+    assert r.status_code == 200
+    up = SimpleUploadedFile("kesish.pdf", b"%PDF-1.4 k", content_type="application/pdf")
+    r = admin.post(f"{P}/workstations/{kes.pk}/files/", {"file": up}, format="multipart")
+    assert r.status_code == 201, r.content
+    fid = r.json()["id"]
+    bad = SimpleUploadedFile("x.exe", b"MZ", content_type="application/octet-stream")
+    assert (
+        admin.post(f"{P}/workstations/{kes.pk}/files/", {"file": bad}, format="multipart").status_code == 400
+    )
+    st = next(s for s in w.get(f"{P}/board/").json()["workstations"] if s["id"] == kes.pk)
+    assert st["instructions"].startswith("Arra") and [f["name"] for f in st["files"]] == ["kesish.pdf"]
+    r = w.get(f"{P}/workstations/{kes.pk}/files/{fid}/")
+    assert r.status_code == 200 and b"".join(r.streaming_content) == b"%PDF-1.4 k"
+    assert w.delete(f"{P}/workstations/{kes.pk}/files/{fid}/").status_code == 403
+    assert admin.delete(f"{P}/workstations/{kes.pk}/files/{fid}/").status_code == 204
+
+
+def test_backfill_migration_gives_old_naryads_items_and_time(admin, on):
+    """Migration 0004 on a naryad opened before items existed."""
+    from datetime import timedelta
+    from importlib import import_module
+
+    from django.apps import apps as django_apps
+
+    from apps.production.models import OperationItem, WorkOrderItem
+
+    p = _project(admin)
+    wo = _naryad(p["id"])
+    op = _op(wo)
+    OperationItem.objects.filter(operation__work_order=wo).delete()
+    WorkOrderItem.objects.filter(work_order=wo).delete()
+    op.qty_done, op.qty_scrap = 4, 1
+    op.save()
+    emp = admin.post(f"{API}/employees/", {"last_name": "A", "first_name": "B"}, format="json").json()
+    now = op.work_order.created_at
+    TimeLog.objects.create(
+        operation=op, employee_id=emp["id"], started_at=now, ended_at=now + timedelta(minutes=5)
+    )
+    import_module("apps.production.migrations.0004_backfill_items_and_time").forwards(django_apps, None)
+    assert [(i.no, i.qty) for i in wo.items.all()] == [(1, 4), (2, 1)]
+    got = {oi.item.no: (oi.qty_done, oi.qty_scrap) for oi in op.item_counts.select_related("item")}
+    assert got == {1: (4, 0), 2: (0, 1)}
+    op.refresh_from_db()
+    assert op.seconds_spent == 300

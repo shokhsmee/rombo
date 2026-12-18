@@ -3,6 +3,16 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-18
+- `add-shop-floor-timer-items-docs`: Ish doskasi, like Odoo's Shop Floor. **Timer**: each card shows the time spent on
+  the bosqich (worker-seconds of closed time logs, `Operation.seconds_spent`) plus the running stretches, ticking each
+  second from the server's clock; "siz" = the worker's own stretch; the Umumiy matrix shows it per cell. **Items**:
+  a naryad holds items 1…n (the Loyiha's Konstruktor constructions, else its item lines); every bosqich counts per item,
+  To'xtatish / Tugatish take per-item counts (without them the totals fill items in order), the card shows chips
+  "1 · Oshxona 0/2". **Documents**: "Chizma" draws the item (Konstruktor drawing, PDF) and lists the Loyiha's files
+  through `/production/work-orders/{id}/docs|drawing|files/` (a worker needs no Loyiha right; no prices);
+  "Ko'rsatma" = the Uchastka's instructions (text + PDF / photos), written on the board by `shop_floor` create;
+  "Yordam" explains the buttons. Old naryads get items and time by migration 0004. `add-shop-floor` archived.
+  Why: the user asked for a timer, an item picker (1, 2, 3, 4) and worksheet-style documentation on the board.
 - `add-shop-floor` (phase 1): new page **Ish doskasi** (`/shop-floor`, page key `shop_floor`) — a tablet board for
   production workers. A Loyiha moving to "Ishlab chiqarishda" opens a naryad `NR-00001` (its pieces, one bosqich per
   Uchastka: Kesish … Qadoqlash); the worker picks the Uchastka, sees its queue by deadline and presses Boshlash /
