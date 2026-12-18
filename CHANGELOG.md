@@ -16,6 +16,9 @@ Newest first. Each entry: date · change-id (if any) · what · why (one line).
   table. Saving refuses any piece longer than the system's bar (a big arch), naming it. Migration
   konstruktor.0008 (role choices only); older results unchanged. Nothing is mapped on Rombo
   Termo 65 until the workshop answers questions 6–11. Why: the user asked for Part B of the quote sheet.
+- `fix(konstruktor)`: on wide screens (xl) the construction editor's drawing stays pinned under the top bar while the
+  Katak / Hisob / Konstruksiya panels scroll past it, and the drawing shrinks to fit the screen height, so the sizes,
+  the drawing and its warnings stay in view together. Narrower screens keep the single column as before.
 
 ## 2026-12-18
 - `add-shop-floor-stages`: Ish doskasi bosqichlari, like Odoo's routing + Quality Control Points. **Settings page**
