@@ -58,7 +58,12 @@ MAX_PER_PAGE, MIN_SCALE, MAX_SCALE = 6, 1 / 80, 1 / 10
 
 ROLE_LABEL = {"frame": "Rom (L)", "sash": "Tabaqa (Z)", "door_sash": "Eshik tabaqasi",
               "sliding_sash": "Razdvijnoy tabaqa", "mullion": "Impost (T)", "door_mullion": "Eshik imposti",
-              "shtulp": "Shtulp", "bead": "Shtapik", "reinforcement": "Armatura"}
+              "shtulp": "Shtulp", "bead": "Shtapik", "reinforcement": "Armatura", "threshold": "Ostona (porog)",
+              "extender": "Kengaytirgich", "connector": "Biriktirgich", "adapter": "Adapter truba"}
+SIDE_NAME = {"left": "chap", "right": "o'ng", "top": "yuqori", "bottom": "past"}
+JOIN_LABEL = {"connector": "Biriktirgich", "adapter": "Adapter truba"}
+GRID_KIND = {"wide": "keng", "narrow": "tor"}
+JOIN_BAND = 2.4 * mm  # a joint with the next construction on paper: not to scale
 SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik",
               "sliding": "Razdvijnoy"}
 HINGE_LABEL = {"left": "chap", "right": "o'ng", "top": "tepa", "bottom": "past"}
@@ -184,7 +189,7 @@ def layout(design: dict, p: Params) -> Layout:
             n = sash["panels"]
             add(across, x, [w / n] * n, near=y < 0.5 and y + h < height - 0.5)
         leaves.append({"x": x, "y": y, "w": w, "h": h, "fill": cell.get("fill") or "glass", "sash": sash,
-                       "edges": edges, "in_sash": in_sash, "lambri": cell.get("lambri") or {}})
+                       "edges": edges, "in_sash": in_sash, "lambri": cell.get("lambri") or {}, "grid": cell.get("grid")})
 
     walk(design.get("root") or {"fill": "glass"}, 0.0, 0.0, width, height, (p.frame_width,) * 4)
     return Layout(leaves, framed, shtulps, across, down)
@@ -223,11 +228,31 @@ class Plan:
         self.rails = [c["rails"] if c.get("rails") else None for c in item.result.get("cells", [])]
         bands = [max(r) for r in self.rails if r]
         self.plan_height = sum(b * RAIL_STEP + 2 * mm for b in bands) + (1.5 * mm if bands else 0)
-        self.pad_top = 6 * mm + self.plan_height + ROW * len(self.top) + (1 * mm if self.top else 0)
+        design = item.design
+        rise = float((design.get("arch") or {}).get("h") or 0)
+        self.rise = rise
+        self.radius = (self.w * self.w / 4 + rise * rise) / (2 * rise) if rise else 0.0
+        self.ext = {k: float(v) for k, v in (design.get("extenders") or {}).items()}
+        self.joins = dict(design.get("joins") or {})
+        self.threshold = bool(design.get("threshold"))
+        band = {k: JOIN_BAND if k in self.joins else 0 for k in ("left", "right", "top", "bottom")}
         outer = 0 if dims == "none" else 1
-        self.pad_bottom = ROW * (len(self.bottom) + outer) + 1 * mm
-        self.pad_left = ROW * (len(self.left) + outer) + 1 * mm
-        self.pad_right = ROW * len(self.right) + 1 * mm
+        wide = outer and bool(self.ext.get("left") or self.ext.get("right"))
+        tall = outer and bool(self.ext.get("top") or self.ext.get("bottom"))
+        arch_row = ROW if rise and outer else 0
+        self.pad_top = 6 * mm + self.plan_height + ROW * len(self.top) + (1 * mm if self.top else 0) + band["top"]
+        self.pad_bottom = ROW * (len(self.bottom) + outer + wide) + 1 * mm + band["bottom"]
+        self.pad_left = ROW * (len(self.left) + outer + tall) + 1 * mm + band["left"] + arch_row
+        self.pad_right = ROW * len(self.right) + 1 * mm + band["right"]
+        # extenders are to scale: the frame plus them must fit
+        self.span_w = self.w + self.ext.get("left", 0) + self.ext.get("right", 0)
+        self.span_h = self.h + self.ext.get("top", 0) + self.ext.get("bottom", 0)
+
+    def curve_y(self, x: float, inset: float = 0.0) -> float:
+        """mm from the frame top down to the arch `inset` mm inside the outer curve, at x."""
+        r = self.radius - inset
+        dx = min(abs(x - self.w / 2), r)
+        return self.radius - (max(r * r - dx * dx, 0.0)) ** 0.5
 
     def sash_height(self, n: int) -> float | None:
         """Of the sash cell n belongs to, as it was calculated: the system's numbers may have changed since."""
@@ -235,7 +260,7 @@ class Plan:
         return (cells[n - 1].get("sash_size") or [None, None])[1] if n <= len(cells) else None
 
     def scale_in(self, bw: float, bh: float) -> float:
-        return min((bw - self.pad_left - self.pad_right) / self.w, (bh - self.pad_top - self.pad_bottom) / self.h)
+        return min((bw - self.pad_left - self.pad_right) / self.span_w, (bh - self.pad_top - self.pad_bottom) / self.span_h)
 
 
 def arrange(plans: list[Plan], width: float, height: float) -> tuple[float, int]:
@@ -421,13 +446,19 @@ def _pane(c, size: str, name: str, fill: str, x, y, w, h, taken: list[tuple]) ->
     c.drawCentredString(x + w / 2, y + 1.3 * mm, name)
 
 
-def _filling(c, fill, x, y, w, h, lambri: dict | None = None, s: float = 0) -> None:
+def _filling(c, fill, x, y, w, h, lambri: dict | None = None, s: float = 0, grid: dict | None = None) -> None:
     """A lambri filling shows its strips to scale (`s` = paper per mm), from the bottom or the left: the last one,
-    cut narrower, is at the top or on the right."""
+    cut narrower, is at the top or on the right. A glass grid («Шотланка») shows its bars."""
     c.setStrokeColor(INK)
     c.setLineWidth(0.35)
     c.setFillColor(GLASS if fill == "glass" else PANEL)
     c.rect(x, y, w, h, stroke=1, fill=1)
+    if fill == "glass" and grid:
+        rows, cols = grid.get("rows", 1), grid.get("cols", 1)
+        c.setStrokeColor(MUTED)
+        c.setLineWidth(0.9 if grid.get("kind") == "wide" else 0.5)
+        c.lines([(x + w * k / cols, y, x + w * k / cols, y + h) for k in range(1, cols)]
+                + [(x, y + h * k / rows, x + w, y + h * k / rows) for k in range(1, rows)])
     if fill == "lambri":
         lambri = lambri or {}
         step = max(float(lambri.get("width") or LAMBRI_WIDTH) * s, 0.8 * mm) if s else 2 * mm
@@ -502,14 +533,19 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float, tak
 
     if not sash:
         box = paper(x, y, w, h)
-        _filling(c, leaf["fill"], *box, leaf["lambri"], s)
+        _filling(c, leaf["fill"], *box, leaf["lambri"], s, leaf.get("grid"))
         if leaf["fill"] == "glass" and not leaf["in_sash"]:
             cx, cy, r = box[0] + box[2] / 2, _centre(box[1], box[3]), 1.1 * mm
             c.setStrokeColor(FIXED)
             c.setLineWidth(1)
             c.line(cx - r, cy - r, cx + r, cy + r)
             c.line(cx - r, cy + r, cx + r, cy - r)
-        _tag(c, str(n), *box, taken)
+        tag = box
+        if plan.rise and leaf["y"] < 0.5:  # under the arch: the number goes below the curve at both its ends
+            low = max(plan.curve_y(x + 0.7 * mm / s, p.frame_width), plan.curve_y(x + 6 * mm / s, p.frame_width))
+            top = oy - (low * s + 0.6 * mm)
+            tag = (box[0], box[1], box[2], max(min(box[3], top - box[1]), 0))
+        _tag(c, str(n), *tag, taken)
         return [box]
 
     if sash["type"] == "sliding":
@@ -524,7 +560,7 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float, tak
             b = min(p.sash_width, pw / 4, h / 4) * s
             boxes.append((px + b, py + b, pww - 2 * b, phh - 2 * b))
             _mitres(c, (px, py, pww, phh), boxes[-1])
-            _filling(c, leaf["fill"], *boxes[-1], leaf["lambri"], s)
+            _filling(c, leaf["fill"], *boxes[-1], leaf["lambri"], s, leaf.get("grid"))
             cx, cy, half = px + pww / 2, _centre(py + b, phh - 2 * b), min(2.6 * mm, (pww - 2 * b) * 0.38)
             c.setStrokeColor(ARROW)
             c.setFillColor(ARROW)
@@ -546,7 +582,7 @@ def _leaf(c, plan: Plan, n: int, leaf: dict, ox: float, oy: float, s: float, tak
     b = min(p.sash_width, sw / 3, sh / 3)
     box = paper(sx + b, sy + b, sw - 2 * b, sh - 2 * b)
     _mitres(c, outer, box)
-    _filling(c, leaf["fill"], *box, leaf["lambri"], s)
+    _filling(c, leaf["fill"], *box, leaf["lambri"], s, leaf.get("grid"))
     _opening_marks(c, sash, *box, taken)
     handles.append((sash, outer, box, plan.sash_height(n)))
     _tag(c, str(n), *box, taken)
@@ -575,13 +611,89 @@ def _plan_view(c, plan: Plan, ox: float, top: float, s: float) -> None:
         y -= max(rails) * RAIL_STEP + 2 * mm
 
 
+def _outline(c, plan: Plan, ox: float, oy: float, s: float, inset: float):
+    """The arched frame (inset 0) or its inner edge as a closed path on paper: bottom, sides, the curve in steps."""
+    w, h = plan.w, plan.h
+    x1, x2 = inset, w - inset
+    path = c.beginPath()
+    path.moveTo(ox + x1 * s, oy - (h - inset) * s)
+    steps = 48
+    for k in range(steps + 1):
+        xx = x1 + (x2 - x1) * k / steps
+        path.lineTo(ox + xx * s, oy - plan.curve_y(xx, inset) * s)
+    path.lineTo(ox + x2 * s, oy - (h - inset) * s)
+    path.close()
+    return path
+
+
+def _outside(c, plan: Plan, ox: float, oy: float, s: float) -> None:
+    """Frame extenders to scale with their width, and joints as a hatched band beyond them (D2, D4)."""
+    ext, w, h = plan.ext, plan.w, plan.h
+    el, er, et, eb = (ext.get(k, 0) for k in ("left", "right", "top", "bottom"))
+    top = plan.rise
+    boxes = {"left": (-el, top, el, h - top), "right": (w, top, er, h - top),
+             "top": (-el, -et, w + el + er, et), "bottom": (-el, h, w + el + er, eb)}
+
+    def paper(r):
+        x, y, bw, bh = r
+        return ox + x * s, oy - (y + bh) * s, bw * s, bh * s
+
+    for side, (x, y, bw, bh) in boxes.items():
+        if not ext.get(side):
+            continue
+        r = paper((x, y, bw, bh))
+        c.setStrokeColor(INK)
+        c.setFillColor(PANEL)
+        c.setLineWidth(0.4)
+        c.rect(*r, stroke=1, fill=1)
+        _band_text(c, f"+{num(ext[side], 1)}", r)
+    for side, kind in plan.joins.items():
+        px, py, pw, ph = paper(boxes[side])
+        r = {"left": (px - JOIN_BAND, py, JOIN_BAND, ph), "right": (px + pw, py, JOIN_BAND, ph),
+             "top": (px, py + ph, pw, JOIN_BAND), "bottom": (px, py - JOIN_BAND, pw, JOIN_BAND)}[side]
+        c.setStrokeColor(MUTED)
+        c.setFillColor(colors.white)
+        c.setLineWidth(0.4)
+        c.rect(*r, stroke=1, fill=1)
+        c.saveState()
+        p = c.beginPath()
+        p.rect(*r)
+        c.clipPath(p, stroke=0, fill=0)
+        c.setLineWidth(0.25)
+        x, y, bw, bh = r
+        step = 1.2 * mm
+        c.lines([(x + k * step, y, x + k * step - bh, y + bh) for k in range(int((bw + bh) / step) + 2)])
+        c.restoreState()
+        _band_text(c, JOIN_LABEL.get(kind, kind), r)
+
+
+def _band_text(c, text: str, r: tuple) -> None:
+    """Text along a band, upright on a tall one; left out when it does not fit."""
+    x, y, w, h = r
+    upright = h > w
+    size = min(5.5, (w if upright else h) * 0.8)
+    if size < 3.5 or pdfmetrics.stringWidth(text, FONT, size) > (h if upright else w) * 0.9:
+        return
+    c.saveState()
+    c.translate(x + w / 2, y + h / 2)
+    if upright:
+        c.rotate(90)
+    c.setFillColor(INK)
+    c.setFont(FONT, size)
+    c.drawCentredString(0, -size * 0.35, text)
+    c.restoreState()
+
+
 def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> None:
     """Draws a construction into a box whose upper left corner is (x, top), centred across `width`."""
     it = plan.item
-    total = plan.pad_left + plan.w * s + plan.pad_right
-    ox = x + max((width - total) / 2, 0) + plan.pad_left
-    oy = top - plan.pad_top
+    ext = plan.ext
+    total = plan.pad_left + plan.span_w * s + plan.pad_right
+    ox = x + max((width - total) / 2, 0) + plan.pad_left + ext.get("left", 0) * s
+    oy = top - plan.pad_top - ext.get("top", 0) * s
     right, bottom = ox + plan.w * s, oy - plan.h * s
+    # how far what stands outside the frame reaches on paper: the size rows start beyond it
+    out = {k: ext.get(k, 0) * s + (JOIN_BAND if k in plan.joins else 0) for k in ("left", "right", "top", "bottom")}
 
     caption = " · ".join(v for v in (it.code, it.name) if v) + (f"  × {it.count} dona" if it.count > 1 else "")
     c.setFillColor(INK)
@@ -590,12 +702,35 @@ def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> No
     c.drawString(ox, top - 3 * mm, _clip(caption, BOLD, 8, room))
     _plan_view(c, plan, ox, top - 5.5 * mm, s)
 
+    f = it.params.frame_width
+    _outside(c, plan, ox, oy, s)
     c.setStrokeColor(INK)
     c.setFillColor(PROFILE)
     c.setLineWidth(0.9)
-    c.rect(ox, bottom, plan.w * s, plan.h * s, stroke=1, fill=1)
-    f = it.params.frame_width
-    _mitres(c, (ox, bottom, plan.w * s, plan.h * s), (ox + f * s, bottom + f * s, (plan.w - 2 * f) * s, (plan.h - 2 * f) * s))
+    if plan.rise:
+        c.drawPath(_outline(c, plan, ox, oy, s, 0), stroke=1, fill=1)
+        c.setLineWidth(0.4)
+        c.drawPath(_outline(c, plan, ox, oy, s, f), stroke=1, fill=0)
+        if not plan.threshold:
+            c.setLineWidth(0.3)
+            c.lines([(ox, bottom, ox + f * s, bottom + f * s), (right, bottom, right - f * s, bottom + f * s)])
+    else:
+        c.rect(ox, bottom, plan.w * s, plan.h * s, stroke=1, fill=1)
+        inner = (ox + f * s, bottom + f * s, (plan.w - 2 * f) * s, (plan.h - 2 * f) * s)
+        _mitres(c, (ox, bottom, plan.w * s, plan.h * s), inner)
+        if plan.threshold:  # the threshold is butt-joined: cover the bottom mitres
+            c.setFillColor(PROFILE)
+            c.rect(ox + 0.3, bottom + 0.3, plan.w * s - 0.6, f * s - 0.3, stroke=0, fill=1)
+    if plan.threshold:
+        c.setStrokeColor(INK)
+        c.setFillColor(PANEL)
+        c.setLineWidth(0.5)
+        c.rect(ox + f * s, bottom, (plan.w - 2 * f) * s, f * s, stroke=1, fill=1)
+        c.setLineWidth(0.3)
+        c.lines([(ox + f * s, bottom, ox + f * s, bottom + f * s), (right - f * s, bottom, right - f * s, bottom + f * s)])
+    if plan.rise:  # cells and imposts end at the curve
+        c.saveState()
+        c.clipPath(_outline(c, plan, ox, oy, s, f), stroke=0, fill=0)
 
     def box(r):
         return ox + r[0] * s, oy - (r[1] + r[3]) * s, r[2] * s, r[3] * s
@@ -622,10 +757,15 @@ def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> No
     for n, fill, boxes in panes:  # last: the marks of a divided sash run over its cells
         for b in boxes if n in plan.panes else ():
             _pane(c, *plan.panes[n], fill, *b, taken)
+    if plan.rise:
+        c.restoreState()
+        c.setStrokeColor(INK)
+        c.setLineWidth(0.4)
+        c.drawPath(_outline(c, plan, ox, oy, s, f), stroke=1, fill=0)
 
     for rows, edge, sign in ((plan.top, oy, 1), (plan.bottom, bottom, -1)):
         for i, row in enumerate(rows):
-            y = edge + sign * ROW * (i + (0.5 if sign > 0 else 1))
+            y = edge + sign * (out["top" if sign > 0 else "bottom"] + ROW * (i + (0.5 if sign > 0 else 1)))
             for ch in row:
                 a = ch.start
                 for size in ch.sizes:
@@ -633,15 +773,24 @@ def draw_plan(c, plan: Plan, x: float, top: float, width: float, s: float) -> No
                     a += size
     for rows, edge, sign in ((plan.left, ox, -1), (plan.right, right, 1)):
         for i, row in enumerate(rows):
-            px = edge + sign * ROW * (i + 1) - (0.5 * mm if sign > 0 else 0)
+            px = edge + sign * (out["left" if sign < 0 else "right"] + ROW * (i + 1)) - (0.5 * mm if sign > 0 else 0)
             for ch in row:
                 a = ch.start
                 for size in ch.sizes:
                     _size_down(c, oy - a * s, oy - (a + size) * s, px, num(size), edge=edge)
                     a += size
     if plan.dims != "none":
-        _size_across(c, ox, right, bottom - ROW * (len(plan.bottom) + 1), num(plan.w), edge=bottom, bold=True)
-        _size_down(c, oy, bottom, ox - ROW * (len(plan.left) + 1), num(plan.h), edge=ox, bold=True)
+        low, side = bottom - out["bottom"] - ROW * (len(plan.bottom) + 1), ox - out["left"] - ROW * (len(plan.left) + 1)
+        _size_across(c, ox, right, low, num(plan.w), edge=bottom, bold=True)
+        _size_down(c, oy, bottom, side, num(plan.h), edge=ox, bold=True)
+        el, er, et, eb = (ext.get(k, 0) for k in ("left", "right", "top", "bottom"))
+        if el or er:  # with the extenders
+            _size_across(c, ox - el * s, right + er * s, low - ROW, num(plan.w + el + er), edge=bottom - eb * s, bold=True)
+        if et or eb:
+            _size_down(c, oy + et * s, bottom - eb * s, side - ROW, num(plan.h + et + eb), edge=ox - el * s, bold=True)
+        if plan.rise:  # the arch rise, beside the frame's left side
+            at = side - ROW * (2 if et or eb else 1)
+            _size_down(c, oy, oy - plan.rise * s, at, num(plan.rise), edge=ox)
 
 
 # ------------------------------------------------------------------ pages
@@ -869,6 +1018,24 @@ def extra_rows(items: list[Item], names: dict[int, str]) -> list[list]:
     return out
 
 
+def shape_rows(items: list[Item]) -> list[list]:
+    """Arch, extenders, joints, threshold and glass grids of every construction that has any (Part B)."""
+    out = []
+    for it in items:
+        d = it.design
+        arch = (d.get("arch") or {}).get("h")
+        ext = ", ".join(f"{SIDE_NAME[k]} {num(v, 1)}" for k, v in (d.get("extenders") or {}).items())
+        joins = ", ".join(f"{SIDE_NAME[k]}: {JOIN_LABEL[v]}" for k, v in (d.get("joins") or {}).items())
+        grids = ", ".join(f"{g['cell']}{'.' + str(g['panel']) if g.get('panel') else ''}: "
+                          f"{g['grid']['rows']}×{g['grid']['cols']} {GRID_KIND.get(g['grid']['kind'], '')}"
+                          for g in it.result.get("glass", []) if g.get("grid"))
+        if not (arch or ext or joins or d.get("threshold") or grids):
+            continue
+        out.append([it.code, num(arch, 1) if arch else "—", ext or "—", joins or "—",
+                    "ha" if d.get("threshold") else "—", grids or "—", str(it.count)])
+    return out
+
+
 def _data_story(data: SheetData) -> list:
     h1 = ParagraphStyle("h1", fontName=BOLD, fontSize=13, leading=16, textColor=INK)
     h2 = ParagraphStyle("h2", fontName=BOLD, fontSize=9.5, leading=12, textColor=INK, spaceBefore=10, spaceAfter=4, keepWithNext=1)
@@ -923,6 +1090,12 @@ def _data_story(data: SheetData) -> list:
         story += [Paragraph("Podokonnik va demontaj", h2), _table(
             ["Konstruksiya", "Podokonnik", "Uzunligi, mm", "Demontaj", "Soni"], extras,
             [28, 70, 30, 24, 18], {2, 4}, {2})]
+
+    shapes = shape_rows(items)
+    if shapes:
+        story += [Paragraph("Arka, kengaytirgich, ulanish, shotlanka", h2), _table(
+            ["Konstruksiya", "Arka, mm", "Kengaytirgich, mm", "Ulanish", "Ostona", "Shotlanka", "Soni"], shapes,
+            [24, 18, 36, 40, 14, 46, 12], {1, 6}, set())]
 
     other = [ln for ln in s["lines"] if not ln["bars"] and ln["item_id"] not in data.glass_names]
     if other:

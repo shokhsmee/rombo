@@ -31,6 +31,13 @@ is taken out for this one. The engine returns `sill` {item, length} and `counts.
 the service's to check. It also returns `counts.corners` (frame + sash corners), `lengths_m.rubber_opening` (the
 frame rebate around every sash opening), reinforcement pieces when `Params.reinforce`, and `door_mullion` pieces
 instead of `mullion` in a construction with a door sash when `Params.door_mullion`.
+
+Part B of add-quote-sheet-lines (design.md D1–D5) adds, optional, on the document: `arch` {"h": rise} — the frame top
+is a circular segment over the whole width; `joins` {side: "connector" | "adapter"} — a joint with the next
+construction along that side; `extenders` {side: mm} — frame extenders outside the frame; `threshold` (bool) — the
+bottom frame piece is a door threshold. On a glass leaf: `grid` {"rows", "cols", "kind": "wide" | "narrow"} — the
+«Шотланка» bars in the glass. Their counts and lengths appear in the result only when the design uses them, so an
+older result reads the same.
 """
 
 from __future__ import annotations
@@ -50,6 +57,14 @@ DIVIDERS = ("impost", "shtulp")
 LAMBRI_DIRS = ("h", "v")
 LAMBRI_WIDTH, MIN_LAMBRI, MAX_LAMBRI = 100, 50, 600  # strip width, mm
 SIDE_HUNG = ("turn", "tilt_turn", "door")  # hinges on the left or right: these can meet at a shtulp
+SIDES = ("left", "right", "top", "bottom")
+SIDE_LABEL = {"left": "chap", "right": "o'ng", "top": "yuqori", "bottom": "past"}
+JOINS = {"connector": "Biriktirgich", "adapter": "Adapter truba"}
+GRID_KINDS = ("wide", "narrow")
+MAX_GRID = 12  # rows or columns of a glass grid
+MIN_ARCH, MIN_STRAIGHT = 100, 300  # arch rise, and the straight sides under it, mm
+MIN_EXT, MAX_EXT = 10, 200
+MIN_BEAD = 20  # shorter straight bead beside an arched pane is not cut: the bent one covers it  # frame extender width, mm
 SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik",
               "sliding": "Razdvijnoy"}
 
@@ -113,6 +128,8 @@ class Result:
     warnings: list[dict] = field(default_factory=list)  # {path, code, text}: can be made, but look at it
     sill: dict | None = None  # {item, length}
     door_block: bool = False  # has a door sash: its imposts may be the door impost profile
+    arch: Arch | None = None  # the arched top, while walking the cells
+    outer: list | None = None  # [w, h] with the frame extenders, only when there are any
 
     @property
     def area_m2(self) -> float:
@@ -123,7 +140,51 @@ class Result:
                 "pieces": [p.as_dict() for p in self.pieces], "glass": self.glass, "fills": self.fills,
                 "cells": self.cells, "counts": self.counts,
                 "lengths_m": {k: round(v, 3) for k, v in self.lengths_m.items()}, "warnings": self.warnings,
-                "sill": self.sill}
+                "sill": self.sill, **({"outer": self.outer} if self.outer else {}),
+                **({"arch": self.arch.as_dict()} if self.arch else {})}
+
+
+@dataclass(frozen=True)
+class Arch:
+    """A circular segment over the whole width w with rise `rise`; y grows downwards from the top of the frame.
+    `inner` is the frame's inner edge: the same centre, the radius less the frame width."""
+
+    w: float
+    rise: float
+    frame: float
+
+    @property
+    def radius(self) -> float:
+        return (self.w * self.w / 4 + self.rise * self.rise) / (2 * self.rise)
+
+    @property
+    def centre(self) -> float:
+        return self.w / 2
+
+    def outer_length(self) -> float:
+        r = self.radius
+        return 2 * r * math.asin(min(1.0, self.w / (2 * r)))
+
+    def inner_y(self, x: float) -> float:
+        """Where the frame's inner curve is at x (clamped to the curve's ends)."""
+        ri = self.radius - self.frame
+        dx = min(abs(x - self.centre), ri)
+        return self.radius - math.sqrt(max(ri * ri - dx * dx, 0.0))
+
+    def inner_length(self, x1: float, x2: float) -> float:
+        """Length of the inner curve between x1 and x2."""
+        ri = self.radius - self.frame
+        a = math.asin(max(-1.0, min(1.0, (x1 - self.centre) / ri)))
+        b = math.asin(max(-1.0, min(1.0, (x2 - self.centre) / ri)))
+        return ri * abs(b - a)
+
+    @property
+    def spring(self) -> float:
+        """The lowest point of the inner curve: where it meets the frame's inner sides."""
+        return self.inner_y(self.frame)
+
+    def as_dict(self) -> dict:
+        return {"h": _r(self.rise), "radius": _r(self.radius), "length": _r(self.outer_length())}
 
 
 def _r(v: float) -> float:
@@ -156,8 +217,10 @@ def validate(design: dict) -> tuple[float, float, dict]:
 
 
 def _check_extras(design: dict) -> None:
-    if not isinstance(design.get("dismantle", False), bool):
-        raise EngineError("Demontaj belgisi noto'g'ri", "dismantle")
+    for key, name in (("dismantle", "Demontaj"), ("threshold", "Ostona")):
+        if not isinstance(design.get(key, False), bool):
+            raise EngineError(f"{name} belgisi noto'g'ri", key)
+    _check_shape(design)
     sill = design.get("sill")
     if sill is None:
         return
@@ -168,6 +231,46 @@ def _check_extras(design: dict) -> None:
         length = _num(sill["length"], "sill", "Podokonnik uzunligi")
         if not MIN_SILL <= length <= MAX_SILL:
             raise EngineError(f"Podokonnik uzunligi {MIN_SILL}–{MAX_SILL} mm bo'lsin", "sill")
+
+
+def _sides(value, path: str, name: str) -> dict:
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or any(k not in SIDES for k in value):
+        raise EngineError(f"{name}: tomonlar noto'g'ri", path)
+    return value
+
+
+def _check_shape(design: dict) -> None:
+    """Arch, frame extenders and joints (Part B, D1, D2, D4)."""
+    w, h = float(design["w"]), float(design["h"])
+    arch = design.get("arch")
+    if arch is not None:
+        rise = _num(arch.get("h") if isinstance(arch, dict) else None, "arch", "Arka balandligi")
+        if not MIN_ARCH <= rise <= w / 2:
+            raise EngineError(f"Arka balandligi {MIN_ARCH}–{_r(w / 2):g} mm (eni yarmigacha) bo'lsin", "arch")
+        if h - rise < MIN_STRAIGHT:
+            raise EngineError(f"Arka ostida to'g'ri qism kamida {MIN_STRAIGHT} mm qolsin", "arch")
+    ext = _sides(design.get("extenders"), "extenders", "Kengaytirgich")
+    for v in ext.values():
+        if not MIN_EXT <= _num(v, "extenders", "Kengaytirgich eni") <= MAX_EXT:
+            raise EngineError(f"Kengaytirgich eni {MIN_EXT}–{MAX_EXT} mm bo'lsin", "extenders")
+    joins = _sides(design.get("joins"), "joins", "Ulanish")
+    if any(not isinstance(v, str) or v not in JOINS for v in joins.values()):
+        raise EngineError("Ulanish turi noto'g'ri", "joins")
+    if arch is not None and ("top" in ext or "top" in joins):
+        raise EngineError("Arka ustiga kengaytirgich yoki ulanish qo'yilmaydi", "arch")
+
+
+def _check_grid(grid, path: str) -> None:
+    if not isinstance(grid, dict) or grid.get("kind", "narrow") not in GRID_KINDS:
+        raise EngineError("Shotlanka noto'g'ri", path)
+    rows, cols = grid.get("rows", 1), grid.get("cols", 1)
+    for v in (rows, cols):
+        if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= MAX_GRID:
+            raise EngineError(f"Shotlanka: qator va ustun 1–{MAX_GRID} bo'lsin", path)
+    if rows == cols == 1:
+        raise EngineError("Shotlanka: kamida 2 qator yoki 2 ustun bo'lsin", path)
 
 
 def _check_cell(cell: dict, w: float, h: float, path: str, in_sash: bool = False) -> None:
@@ -185,6 +288,10 @@ def _check_cell(cell: dict, w: float, h: float, path: str, in_sash: bool = False
             raise EngineError("To'ldirish turi noto'g'ri", path)
         if cell.get("fill") == "lambri":
             _check_lambri(cell.get("lambri"), path)
+        if cell.get("grid") is not None:
+            if cell.get("fill", "glass") != "glass":
+                raise EngineError("Shotlanka faqat oynaga qo'yiladi", path)
+            _check_grid(cell["grid"], path)
         return
     if split not in ("v", "h"):
         raise EngineError("Bo'lish yo'nalishi noto'g'ri", path)
@@ -284,8 +391,17 @@ def calculate(design: dict, p: Params) -> Result:
     w, h, root = validate(design)
     res = Result(w=w, h=h)
     wd = 2 * p.weld_allowance
-    res.pieces += [Piece("frame", w + wd, "Rom — yuqori"), Piece("frame", w + wd, "Rom — past"),
-                   Piece("frame", h + wd, "Rom — chap"), Piece("frame", h + wd, "Rom — o'ng")]
+    rise = float(design["arch"]["h"]) if design.get("arch") else 0.0
+    if rise:
+        res.arch = Arch(w, rise, p.frame_width)
+        if res.arch.radius <= p.frame_width or res.arch.spring >= h - p.frame_width:
+            raise EngineError("Arka uchun rom eni katta", "arch")
+    top = res.arch.outer_length() if rise else w
+    jamb = wd / 2 if design.get("threshold") else wd  # over a threshold the jambs are welded at the top only
+    bottom = (Piece("threshold", w - 2 * p.frame_width, "Ostona (porog)") if design.get("threshold")
+              else Piece("frame", w + wd, "Rom — past"))
+    res.pieces += [Piece("frame", top + wd, "Rom — yuqori, arka" if rise else "Rom — yuqori"), bottom,
+                   Piece("frame", h - rise + jamb, "Rom — chap"), Piece("frame", h - rise + jamb, "Rom — o'ng")]
     counts = dict.fromkeys(("constructions", "sash", "turn", "tilt", "tilt_turn", "door", "sliding", "mullion",
                             "mullion_ends", "glass_units", "shtulp", "net"), 0.0)
     counts["constructions"] = 1
@@ -294,11 +410,22 @@ def calculate(design: dict, p: Params) -> Result:
     lengths = dict.fromkeys(("rubber_glass", "rubber_sash", "rubber_frame", "rubber_opening", "mullion", "rail",
                              "lambri"), 0.0)
     lengths["rubber_frame"] = 2 * (w + h - 4 * p.frame_width) / 1000
+    if rise:  # the inner sides up to where the curve starts, the bottom and the inner curve
+        a = res.arch
+        lengths["rubber_frame"] = (w - 2 * p.frame_width + 2 * (h - p.frame_width - a.spring)
+                                   + a.inner_length(p.frame_width, w - p.frame_width)) / 1000
+        lengths["arch"] = a.outer_length() / 1000
     res.counts, res.lengths_m = counts, lengths
     res.door_block = p.door_mullion and _has_door(root)
     _walk(root, 0, 0, w, h, (p.frame_width,) * 4, "root", p, res)
     res.counts["mullion_ends"] = 2 * res.counts["mullion"]
     res.counts["corners"] = 4 + 4 * res.counts["sash"]  # every frame and sash (sliding panel too) has four
+    if design.get("threshold"):  # the threshold is screwed between the jambs: two welded frame corners
+        res.counts["corners"] -= 2
+        if not _has_door(root):
+            res.warnings.append({"path": "threshold", "code": "threshold",
+                                 "text": "Ostona bor, lekin eshik tabaqasi yo'q"})
+    _outside(design, w, h, rise, res)
     if p.reinforce:
         _reinforce(res, p)
     if design.get("sill"):
@@ -315,6 +442,34 @@ def calculate(design: dict, p: Params) -> Result:
 
 def _has_door(cell: dict) -> bool:
     return (cell.get("sash") or {}).get("type") == "door" or any(map(_has_door, cell.get("cells") or []))
+
+
+def _outside(design: dict, w: float, h: float, rise: float, res: Result) -> None:
+    """Frame extenders and joints: one piece each as long as its frame side (D2, D4)."""
+    length = {"left": h - rise, "right": h - rise, "top": w, "bottom": w}
+    ext = design.get("extenders") or {}
+    for side in SIDES:
+        if side in ext:
+            res.pieces.append(Piece("extender", length[side], f"Kengaytirgich {float(ext[side]):g} — {SIDE_LABEL[side]}"))
+    if ext:
+        res.outer = [_r(w + float(ext.get("left", 0)) + float(ext.get("right", 0))),
+                     _r(h + float(ext.get("top", 0)) + float(ext.get("bottom", 0)))]
+    joins = design.get("joins") or {}
+    for side in SIDES:
+        if side in joins:
+            res.pieces.append(Piece(joins[side], length[side], f"{JOINS[joins[side]]} — {SIDE_LABEL[side]}"))
+
+
+def _grid(grid: dict, pw: float, ph: float, m2: float, res: Result) -> dict:
+    """The «Шотланка» of one glass pane: bars, crosses, ends and its area (D3)."""
+    rows, cols, kind = grid.get("rows", 1), grid.get("cols", 1), grid.get("kind", "narrow")
+    bars = ((cols - 1) * ph + (rows - 1) * pw) / 1000
+    key = f"grid_{kind}"
+    res.lengths_m[key] = res.lengths_m.get(key, 0.0) + bars
+    for k, v in (("grid_cross", (rows - 1) * (cols - 1)), ("grid_end", 2 * (rows - 1) + 2 * (cols - 1)),
+                 ("grid_m2", m2)):
+        res.counts[k] = round(res.counts.get(k, 0) + v, 4)
+    return {"rows": rows, "cols": cols, "kind": kind}
 
 
 REINFORCED = ("frame", "sash", "door_sash", "sliding_sash", "mullion", "door_mullion", "shtulp")
@@ -371,11 +526,20 @@ def _walk(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size: list
     left, top, right, bottom = edges
     sash = cell.get("sash") or None
     n = len(res.cells) + 1
+    arched = res.arch is not None and y < 0.01  # its top is the frame's curve (D1)
+    if arched and sash:
+        raise EngineError("Arka ostidagi katakka tabaqa qo'yilmaydi", path)
     ow, oh = w - left - right, h - top - bottom  # light opening of the profiles around the cell
+    if arched:  # up to the highest point of the curve over the opening
+        x1, x2 = x + left, x + w - right
+        oh = y + h - bottom - min(res.arch.inner_y(x1), res.arch.inner_y(x2),
+                                  res.arch.inner_y(min(max(res.arch.centre, x1), x2)))
     if ow <= 0 or oh <= 0:
         raise EngineError(f"Katak {n}: profillar orasida joy qolmadi", path)
 
     if cell.get("split"):
+        if sash and res.arch is not None and y < 0.01:
+            raise EngineError("Arka ostidagi katakka tabaqa qo'yilmaydi", path)
         if sash:
             sw, sh = _sash(sash, ow, oh, f"{n}–{n + _leaf_count(cell) - 1}", path, p, res)
             sash_size, edges = [_r(sw), _r(sh)], sash_edges(edges, p)
@@ -385,6 +549,8 @@ def _walk(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size: list
     fill = cell.get("fill", "glass")
     info = {"n": n, "path": path, "x": _r(x), "y": _r(y), "w": _r(w), "h": _r(h),
             "opening": [_r(ow), _r(oh)], "fill": fill, "sash": sash}
+    if arched:
+        info["arched"] = True
 
     if sash and sash["type"] == "sliding":
         _sliding(cell, sash, n, ow, oh, path, info, p, res)
@@ -404,17 +570,35 @@ def _walk(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size: list
         if pw <= 0 or ph <= 0:
             raise EngineError(f"Katak {n}: oyna uchun joy yo'q", path)
         m2 = round(pw * ph / 1_000_000, 4)
-        res.glass.append({"cell": n, "item": cell.get("glass"), "w": _r(pw), "h": _r(ph), "m2": m2})
+        row = {"cell": n, "item": cell.get("glass"), "w": _r(pw), "h": _r(ph), "m2": m2, **_arched(arched)}
+        if cell.get("grid"):
+            row["grid"] = info["grid"] = _grid(cell["grid"], pw, ph, m2, res)
+        res.glass.append(row)
         res.lengths_m["rubber_glass"] += 2 * (pw + ph) / 1000
         info["glass"] = [_r(pw), _r(ph)]
     else:
         m2 = round(gw * gh / 1_000_000, 4)
-        res.fills.append(_fill_row(cell, {"cell": n, "fill": fill, "w": _r(gw), "h": _r(gh), "m2": m2}, gw, gh, res))
+        res.fills.append(_fill_row(cell, {"cell": n, "fill": fill, "w": _r(gw), "h": _r(gh), "m2": m2,
+                                          **_arched(arched)}, gw, gh, res))
     # beads hold the filling on all four sides of the opening it sits in
     ba = p.bead_allowance
+    if arched:  # the top one is bent along the curve, the sides reach it
+        x1, x2, low = x + left, x + w - right, y + h - bottom
+        arc = res.arch.inner_length(x1, x2)
+        res.lengths_m["arch"] += arc / 1000
+        res.pieces += [Piece("bead", arc + ba, f"Shtapik {n} — arka"), Piece("bead", gw + ba, f"Shtapik {n} — gorizontal")]
+        for side in (low - res.arch.inner_y(x1), low - res.arch.inner_y(x2)):
+            if side >= MIN_BEAD:  # a side under the spring has no straight part to hold
+                res.pieces.append(Piece("bead", side + ba, f"Shtapik {n} — vertikal"))
+        res.cells.append(info)
+        return
     res.pieces += [Piece("bead", gw + ba, f"Shtapik {n} — gorizontal"), Piece("bead", gw + ba, f"Shtapik {n} — gorizontal"),
                    Piece("bead", gh + ba, f"Shtapik {n} — vertikal"), Piece("bead", gh + ba, f"Shtapik {n} — vertikal")]
     res.cells.append(info)
+
+
+def _arched(arched: bool) -> dict:
+    return {"arched": True} if arched else {}
 
 
 def _fill_row(cell: dict, row: dict, w: float, h: float, res: Result) -> dict:
@@ -431,6 +615,13 @@ def _split(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size) -> 
     left, top, right, bottom = edges
     vertical = cell["split"] == "v"
     clear = h - top - bottom if vertical else w - left - right
+    under_arch = res.arch is not None and y < 0.01
+    if under_arch and not vertical:  # a transom may not cross the curve (D1)
+        upper = float(cell["sizes"][0]) - divider_inset(cell, 0, p)
+        if upper < res.arch.spring - 0.01:
+            raise EngineError("Arka ostidagi gorizontal impost arka boshlanishidan pastda bo'lsin "
+                              f"(yuqoridan kamida {math.ceil(res.arch.spring + divider_inset(cell, 0, p)):g} mm)",
+                              f"{path}.cells.0")
     pos = 0.0
     for i, child in enumerate(cell["cells"]):
         size, inner = float(cell["sizes"][i]), part_edges(cell, i, edges, p)
@@ -454,9 +645,13 @@ def _split(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size) -> 
             continue
         res.counts["mullion"] += 1
         label = f"Impost {res.counts['mullion']:.0f} — {'vertikal' if vertical else 'gorizontal'}"
-        res.pieces.append(Piece("door_mullion" if res.door_block else "mullion", clear + p.mullion_allowance,
+        span = clear
+        if under_arch and vertical:  # it reaches the curve at its axis; the top end is cut to it
+            span = y + h - bottom - res.arch.inner_y(x + pos)
+            label += ", arkagacha"
+        res.pieces.append(Piece("door_mullion" if res.door_block else "mullion", span + p.mullion_allowance,
                                 label + (", tabaqa ichida" if sash_size else "")))
-        res.lengths_m["mullion"] += clear / 1000
+        res.lengths_m["mullion"] += span / 1000
 
 
 def _sash(sash: dict, ow: float, oh: float, tag: str, path: str, p: Params, res: Result) -> tuple[float, float]:
@@ -517,6 +712,8 @@ def _sliding(cell, sash, n, ow, oh, path, info, p: Params, res: Result) -> None:
                        for length, side in ((iw, "gorizontal"), (iw, "gorizontal"), (ih, "vertikal"), (ih, "vertikal"))]
         row = {"cell": n, "panel": k, "w": _r(fw), "h": _r(fh), "m2": m2}
         if fill == "glass":
+            if cell.get("grid"):
+                row["grid"] = info["grid"] = _grid(cell["grid"], fw, fh, m2, res)
             res.glass.append({**row, "item": cell.get("glass")})
         else:
             res.fills.append(_fill_row(cell, {**row, "fill": fill}, fw, fh, res))

@@ -1,11 +1,12 @@
 // The construction as the workshop draws it: profile colour, glass openings, sashes with opening marks (the triangle
 // points at the hinge side; dashed = opens inwards, solid = outwards), sizes along the edges. Coordinates are mm.
-import type { ReactNode, SVGProps } from "react";
+import { useId, type ReactNode, type SVGProps } from "react";
 
 import type { DimRows, EngineResult, EngineWarning } from "./api";
 import {
-  dimChains, FILL_LABEL, isSideHung, LAMBRI_DEFAULT, layout, mm, neighbourOf, pathKey, railsOf,
-  type Chain, type Design, type Dim, type Edge, type ImpostLine, type Lambri, type LeafBox, type Path, type Sash, type SashBox,
+  archOf, archOutline, dimChains, FILL_LABEL, isSideHung, JOIN_LABEL, LAMBRI_DEFAULT, layout, mm, neighbourOf, pathKey, railsOf,
+  type ArchGeom, type Chain, type Design, type Dim, type Edge, type Grid, type ImpostLine, type Lambri, type LeafBox, type Path,
+  type Sash, type SashBox, type Side4,
 } from "./design";
 
 /** `shtulp` = the gap between two sashes that meet at one. */
@@ -38,20 +39,29 @@ type Props = {
 export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, errorPath, warnings = [], result, glassNames, dims = "all", onSelect, onFlip, onDim, editing, compact, className = "" }: Props) {
   const { leaves, imposts, sashes } = layout(design);
   const { w, h } = design;
+  const id = useId().replace(/:/g, "");
   const big = Math.max(w, h);
   const font = Math.max(big / 30, 34);
+  const arch = archOf(design);
+  // what stands outside the frame: extenders, then a joint band (not to scale)
+  const joinBand = font * 0.8;
+  const ext = (side: Side4) => design.extenders?.[side] ?? 0;
+  const out = (side: Side4) => ext(side) + (design.joins?.[side] ? joinBand : 0);
+  const wide = !!(ext("left") || ext("right")), tall = !!(ext("top") || ext("bottom"));
   const bare = compact || dims === "none"; // no size rows at all
   const pad = bare ? big * 0.03 : font * (dims === "all" ? 4.2 : 2.6);
   const across = dims === "all" ? dimChains(design, "v") : NO_CHAINS;
   const down = dims === "all" ? dimChains(design, "h") : NO_CHAINS;
-  const padBottom = bare ? pad : font * (2.6 + 1.6 * across.rows);
-  const padRight = bare ? pad : font * (2.6 + 1.9 * down.rows);
+  const padBottom = (bare ? pad : font * (2.6 + 1.6 * (across.rows + (wide ? 1 : 0))));
+  const padRight = (bare ? pad : font * (2.6 + 1.9 * (down.rows + (tall ? 1 : 0))));
   // sliding panels are also shown from above, each on its rail
   const sliding = compact ? [] : leaves.filter((l) => l.cell.sash?.type === "sliding");
   const railStep = font * 0.55;
   const bands = sliding.map((l) => (Math.max(...railsOf(l.cell.sash!)) + 1) * railStep);
-  const padTop = sliding.length ? font + bands.reduce((a, b) => a + b, 0) : pad;
-  const vb = `${-pad} ${-padTop} ${w + pad + padRight} ${h + padTop + padBottom}`;
+  const padTop = (sliding.length ? font + bands.reduce((a, b) => a + b, 0) : pad) + out("top");
+  const [l0, r0, b0] = [pad + out("left"), padRight + out("right"), padBottom + out("bottom")];
+  const vb = `${-l0} ${-padTop} ${w + l0 + r0} ${h + padTop + b0}`;
+  const yDims = h + out("bottom"), xDims = w + out("right"); // the size rows start outside what stands around the frame
   const dimProps = (dim: Dim, state?: DimState) => ({ font, state, onClick: onDim ? (at: DOMRect) => onDim(dim, at) : undefined });
   // the warning sign of a divided sash stands on the first of its cells
   const warningOf = (n: number) => warnings.find((v) => leaves.find((l) => under(pathKey(l.path), v.path))?.n === n);
@@ -82,11 +92,29 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
         <PlanView key={pathKey(l.path)} leaf={l} step={railStep} y={-padTop + font * 0.5 + bands.slice(0, i).reduce((a, b) => a + b, 0)} />
       ))}
 
+      <Outside design={design} arch={arch} band={joinBand} font={font} stroke={line} compact={compact} hatch={`${id}-join`} />
+
       {/* the profile: everything that is not an opening */}
-      <rect x={0} y={0} width={w} height={h} rx={big * 0.004} className="fill-surface stroke-ink" strokeWidth={big * 0.004} />
-      <rect x={widths.frame} y={widths.frame} width={w - 2 * widths.frame} height={h - 2 * widths.frame}
-        className="fill-none stroke-line-strong" strokeWidth={big * 0.002} />
-      <Mitres outer={{ x: 0, y: 0, w, h }} inner={{ x: widths.frame, y: widths.frame, w: w - 2 * widths.frame, h: h - 2 * widths.frame }} stroke={line * 0.7} />
+      {arch ? (
+        <>
+          <clipPath id={`${id}-arch`}><path d={archOutline(arch, h, widths.frame)} /></clipPath>
+          <path d={archOutline(arch, h)} className="fill-surface stroke-ink" strokeWidth={big * 0.004} />
+          <path d={archOutline(arch, h, widths.frame)} className="fill-none stroke-line-strong" strokeWidth={big * 0.002} />
+          {!design.threshold && (
+            <path className="pointer-events-none fill-none stroke-ink/50" strokeWidth={line * 0.7}
+              d={`M0 ${h}L${widths.frame} ${h - widths.frame}M${w} ${h}L${w - widths.frame} ${h - widths.frame}`} />
+          )}
+        </>
+      ) : (
+        <>
+          <rect x={0} y={0} width={w} height={h} rx={big * 0.004} className="fill-surface stroke-ink" strokeWidth={big * 0.004} />
+          <rect x={widths.frame} y={widths.frame} width={w - 2 * widths.frame} height={h - 2 * widths.frame}
+            className="fill-none stroke-line-strong" strokeWidth={big * 0.002} />
+          <Mitres outer={{ x: 0, y: 0, w, h }} inner={{ x: widths.frame, y: widths.frame, w: w - 2 * widths.frame, h: h - 2 * widths.frame }}
+            stroke={line * 0.7} bottom={!design.threshold} />
+        </>
+      )}
+      {design.threshold && <Threshold w={w} h={h} frame={widths.frame} font={font} stroke={line} compact={compact} />}
 
       {sashes.map((s) => {
         const { outer: o, inner } = framedSash(s, widths);
@@ -98,11 +126,13 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
         );
       })}
 
-      {leaves.map((leaf) => (
-        <LeafShape key={pathKey(leaf.path)} leaf={leaf} design={design} widths={widths} font={font} compact={compact}
-          selected={selected === pathKey(leaf.path)} error={failed(pathKey(leaf.path))} warning={warningOf(leaf.n)}
-          onSelect={onSelect} onFlip={onFlip} />
-      ))}
+      <g clipPath={arch ? `url(#${id}-arch)` : undefined}>
+        {leaves.map((leaf) => (
+          <LeafShape key={pathKey(leaf.path)} leaf={leaf} design={design} widths={widths} font={font} compact={compact} arch={arch}
+            selected={selected === pathKey(leaf.path)} error={failed(pathKey(leaf.path))} warning={warningOf(leaf.n)}
+            onSelect={onSelect} onFlip={onFlip} />
+        ))}
+      </g>
 
       {/* a divided sash opens as one: its marks, handle and net lie over its cells */}
       {sashes.map((s) => (
@@ -120,23 +150,28 @@ export function WindowDrawing({ design, widths = DEFAULT_WIDTHS, selected, error
         </g>
       ))}
 
-      {imposts.map((m, i) => (
-        <DividerShape key={i} line={m} widths={widths} least={big * 0.02} stroke={line} selected={selected === pathKey(m.path)} onSelect={onSelect} />
-      ))}
+      <g clipPath={arch ? `url(#${id}-arch)` : undefined}>
+        {imposts.map((m, i) => (
+          <DividerShape key={i} line={m} widths={widths} least={big * 0.02} stroke={line} selected={selected === pathKey(m.path)} onSelect={onSelect} />
+        ))}
+      </g>
 
       {editing?.kind === "part" && <EditedParts design={design} dim={editing} />}
 
       {!bare && (
         <g style={{ fontSize: font }}>
-          <DimH x1={0} x2={w} y={h + font * 1.4 + font * 1.6 * across.rows} label={w} strong
+          {arch && <DimV y1={0} y2={arch.rise} x={-font * 1.9 - out("left")} label={arch.rise} font={font} />}
+          {wide && <DimH x1={-ext("left")} x2={w + ext("right")} y={yDims + font * 1.4 + font * 1.6 * (across.rows + 1)} label={w + ext("left") + ext("right")} font={font} strong />}
+          {tall && <DimV y1={-ext("top")} y2={h + ext("bottom")} x={xDims + font * 1.6 + font * 1.9 * (down.rows + 1)} label={h + ext("top") + ext("bottom")} font={font} strong />}
+          <DimH x1={0} x2={w} y={yDims + font * 1.4 + font * 1.6 * across.rows} label={w} strong
             {...dimProps({ kind: "outer", dir: "v" }, editing?.kind === "outer" && editing.dir === "v" ? "edit" : undefined)} />
-          <DimV y1={0} y2={h} x={w + font * 1.6 + font * 1.9 * down.rows} label={h} strong
+          <DimV y1={0} y2={h} x={xDims + font * 1.6 + font * 1.9 * down.rows} label={h} strong
             {...dimProps({ kind: "outer", dir: "h" }, editing?.kind === "outer" && editing.dir === "h" ? "edit" : undefined)} />
           {across.chains.flatMap((c, i) => spans(c).map(([a, b], j) => (
-            <DimH key={`v${i}-${j}`} x1={a} x2={b} y={h + font * 1.4 + font * 1.6 * c.row} label={c.sizes[j]}
+            <DimH key={`v${i}-${j}`} x1={a} x2={b} y={yDims + font * 1.4 + font * 1.6 * c.row} label={c.sizes[j]}
               {...(c.paths.length ? dimProps({ kind: "part", dir: "v", paths: c.paths, index: j }, stateOf(c, "v", j, editing)) : { font })} />)))}
           {down.chains.flatMap((c, i) => spans(c).map(([a, b], j) => (
-            <DimV key={`h${i}-${j}`} y1={a} y2={b} x={w + font * 1.6 + font * 1.9 * c.row} label={c.sizes[j]}
+            <DimV key={`h${i}-${j}`} y1={a} y2={b} x={xDims + font * 1.6 + font * 1.9 * c.row} label={c.sizes[j]}
               {...(c.paths.length ? dimProps({ kind: "part", dir: "h", paths: c.paths, index: j }, stateOf(c, "h", j, editing)) : { font })} />)))}
         </g>
       )}
@@ -168,11 +203,93 @@ function leafBoxes(leaf: LeafBox, widths: Widths): { opening: Rect; outer: Rect;
 }
 
 /** The 45° joints of a frame or a sash. */
-function Mitres({ outer: o, inner: i, stroke }: { outer: Rect; inner: Rect; stroke: number }) {
+function Mitres({ outer: o, inner: i, stroke, bottom = true }: { outer: Rect; inner: Rect; stroke: number; bottom?: boolean }) {
+  const low = bottom ? ` M${o.x} ${o.y + o.h} L${i.x} ${i.y + i.h} M${o.x + o.w} ${o.y + o.h} L${i.x + i.w} ${i.y + i.h}` : "";
   return (
     <path className="pointer-events-none fill-none stroke-ink/50" strokeWidth={stroke}
-      d={`M${o.x} ${o.y} L${i.x} ${i.y} M${o.x + o.w} ${o.y} L${i.x + i.w} ${i.y} M${o.x} ${o.y + o.h} L${i.x} ${i.y + i.h} M${o.x + o.w} ${o.y + o.h} L${i.x + i.w} ${i.y + i.h}`} />
+      d={`M${o.x} ${o.y} L${i.x} ${i.y} M${o.x + o.w} ${o.y} L${i.x + i.w} ${i.y}${low}`} />
   );
+}
+
+/** Frame extenders as bands outside the frame, with their width; a joint with the next construction as a hatched band
+ *  beyond them (add-quote-sheet-lines D2, D4). */
+function Outside({ design, arch, band, font, stroke, compact, hatch }: {
+  design: Design; arch: ArchGeom | null; band: number; font: number; stroke: number; compact?: boolean; hatch: string;
+}) {
+  const { w, h } = design;
+  const e = (s: Side4) => design.extenders?.[s] ?? 0;
+  const top = arch ? arch.rise : 0; // the sides of an arched frame run straight from the spring line
+  const boxes: Record<Side4, Rect> = {
+    left: { x: -e("left"), y: top, w: e("left"), h: h - top }, right: { x: w, y: top, w: e("right"), h: h - top },
+    top: { x: -e("left"), y: -e("top"), w: w + e("left") + e("right"), h: e("top") },
+    bottom: { x: -e("left"), y: h, w: w + e("left") + e("right"), h: e("bottom") },
+  };
+  const joint = (s: Side4): Rect => {
+    const b = boxes[s];
+    if (s === "left") return { x: b.x - band, y: b.y, w: band, h: b.h };
+    if (s === "right") return { x: b.x + b.w, y: b.y, w: band, h: b.h };
+    if (s === "top") return { x: b.x, y: b.y - band, w: b.w, h: band };
+    return { x: b.x, y: b.y + b.h, w: b.w, h: band };
+  };
+  const fs = font * 0.55;
+  const label = (r: Rect, text: string, size: number) => {
+    const upright = r.h > r.w;
+    if (compact || textWidth(text, size) > (upright ? r.h : r.w) * 0.9 || size > (upright ? r.w : r.h) * 1.1) return null;
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    return (
+      <text x={cx} y={cy} textAnchor="middle" dominantBaseline="central" style={{ fontSize: size }} className="fill-ink"
+        transform={upright ? `rotate(-90 ${cx} ${cy})` : undefined}>{text}</text>
+    );
+  };
+  return (
+    <g className="pointer-events-none">
+      <defs>
+        <pattern id={hatch} width={30} height={30} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line x1={0} y1={0} x2={0} y2={30} className="stroke-muted" strokeWidth={6} />
+        </pattern>
+      </defs>
+      {(["left", "right", "top", "bottom"] as Side4[]).filter((s) => e(s)).map((s) => (
+        <g key={s}>
+          <rect {...rectProps(boxes[s])} className="fill-sunk stroke-ink" strokeWidth={stroke * 0.8} />
+          {label(boxes[s], `+${mm(e(s))}`, Math.min(fs, e(s) * 0.7))}
+        </g>
+      ))}
+      {(["left", "right", "top", "bottom"] as Side4[]).filter((s) => design.joins?.[s]).map((s) => {
+        const r = joint(s);
+        return (
+          <g key={`j-${s}`}>
+            <rect {...rectProps(r)} fill={`url(#${hatch})`} className="stroke-muted" strokeWidth={stroke * 0.8} />
+            {label(r, JOIN_LABEL[design.joins![s]!], fs)}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+const rectProps = (r: Rect) => ({ x: r.x, y: r.y, width: Math.max(r.w, 0), height: Math.max(r.h, 0) });
+
+/** A door threshold instead of the bottom frame piece: a low strip between the jambs. */
+function Threshold({ w, h, frame, font, stroke, compact }: { w: number; h: number; frame: number; font: number; stroke: number; compact?: boolean }) {
+  const r = { x: frame, y: h - frame, w: w - 2 * frame, h: frame };
+  const size = Math.min(font * 0.5, frame * 0.6);
+  return (
+    <g className="pointer-events-none">
+      <rect {...rectProps(r)} className="fill-sunk stroke-ink" strokeWidth={stroke} />
+      {!compact && textWidth("OSTONA", size) < r.w && (
+        <text x={w / 2} y={h - frame / 2} textAnchor="middle" dominantBaseline="central" style={{ fontSize: size }} className="fill-muted">OSTONA</text>
+      )}
+    </g>
+  );
+}
+
+/** «Шотланка»: bars dividing the glass into rows × columns, thick for the wide kind. */
+function GridBars({ box, grid, stroke }: { box: Rect; grid: Grid; stroke: number }) {
+  const d = [
+    ...Array.from({ length: grid.cols - 1 }, (_, k) => `M${box.x + (box.w * (k + 1)) / grid.cols} ${box.y}V${box.y + box.h}`),
+    ...Array.from({ length: grid.rows - 1 }, (_, k) => `M${box.x} ${box.y + (box.h * (k + 1)) / grid.rows}H${box.x + box.w}`),
+  ].join("");
+  return <path d={d} className="pointer-events-none fill-none stroke-ink/55" strokeWidth={stroke * (grid.kind === "wide" ? 3.2 : 1.8)} />;
 }
 
 /** Width of a text: a little generous, the drawing has no way to measure it. */
@@ -353,8 +470,8 @@ function DimV({ y1, y2, x, ...rest }: DimProps & { y1: number; y2: number; x: nu
   );
 }
 
-function LeafShape({ leaf, design, widths, font, compact, selected, error, warning, onSelect, onFlip }: {
-  leaf: LeafBox; design: Design; widths: Widths; font: number; compact?: boolean; selected: boolean; error: boolean;
+function LeafShape({ leaf, design, widths, font, compact, arch, selected, error, warning, onSelect, onFlip }: {
+  leaf: LeafBox; design: Design; widths: Widths; font: number; compact?: boolean; arch?: ArchGeom | null; selected: boolean; error: boolean;
   warning?: EngineWarning; onSelect?: Props["onSelect"]; onFlip?: Props["onFlip"];
 }) {
   const [l, t, r, b] = leaf.edges.map((e) => insetOf(e, widths));
@@ -366,6 +483,9 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, warni
   const stroke = Math.max(design.w, design.h) * 0.0025;
   const fillClass = fill === "glass" ? "fill-info-soft" : "fill-sunk";
   const lambri = fill === "lambri" ? leaf.cell.lambri ?? LAMBRI_DEFAULT : null;
+  const grid = fill === "glass" && leaf.cell.grid && leaf.cell.grid.rows * leaf.cell.grid.cols > 1 ? leaf.cell.grid : null;
+  // under the arch the number goes below the curve
+  const ly = arch && leaf.y < 0.01 ? Math.max(gy, arch.y(gx, widths.frame) + font * 0.3, arch.y(gx + font * 1.6, widths.frame) + font * 0.3) : gy;
 
   return (
     <g className={onSelect ? "cursor-pointer" : ""} onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(leaf.path, "leaf"); } : undefined}
@@ -373,9 +493,10 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, warni
       <rect x={o.x} y={o.y} width={o.w} height={o.h} className="fill-ground" />
       {sash && <rect x={outer.x} y={outer.y} width={outer.w} height={outer.h} className="fill-surface stroke-ink" strokeWidth={stroke} />}
       {sash && <Mitres outer={outer} inner={inner} stroke={stroke * 0.7} />}
-      {slides ? <SlidingPanels n={slides.panels ?? 2} opening={o} sb={widths.sash} stroke={stroke} fillClass={fillClass} lambri={lambri} />
+      {slides ? <SlidingPanels n={slides.panels ?? 2} opening={o} sb={widths.sash} stroke={stroke} fillClass={fillClass} lambri={lambri} grid={grid} />
         : <rect x={gx} y={gy} width={gw} height={gh} className={`${fillClass} stroke-line-strong`} strokeWidth={stroke * 0.6} />}
       {!slides && lambri && <LambriStrips box={inner} lambri={lambri} stroke={stroke} />}
+      {!slides && grid && <GridBars box={inner} grid={grid} stroke={stroke} />}
       {!slides && fill === "glass" && !compact && (
         <line x1={gx + gw * 0.62} y1={gy + gh * 0.12} x2={gx + gw * 0.82} y2={gy + gh * 0.32} className="stroke-surface" strokeWidth={stroke * 2} strokeLinecap="round" />
       )}
@@ -389,14 +510,14 @@ function LeafShape({ leaf, design, widths, font, compact, selected, error, warni
       )}
       {!compact && (
         <g style={{ fontSize: font * 0.78 }}>
-          <circle cx={gx + font * 0.9} cy={gy + font * 0.9} r={font * 0.62} className={selected ? "fill-accent" : "fill-ink/70"} />
-          <text x={gx + font * 0.9} y={gy + font * 0.9} textAnchor="middle" dominantBaseline="central" className="fill-on-ink font-semibold">{leaf.n}</text>
+          <circle cx={gx + font * 0.9} cy={ly + font * 0.9} r={font * 0.62} className={selected ? "fill-accent" : "fill-ink/70"} />
+          <text x={gx + font * 0.9} y={ly + font * 0.9} textAnchor="middle" dominantBaseline="central" className="fill-on-ink font-semibold">{leaf.n}</text>
           {warning && (
             <g>
               <title>{warning.text}</title>
-              <path d={`M${gx + font * 2.5} ${gy + font * 0.25} l${font * 0.75} ${font * 1.3} h${-font * 1.5} z`}
+              <path d={`M${gx + font * 2.5} ${ly + font * 0.25} l${font * 0.75} ${font * 1.3} h${-font * 1.5} z`}
                 className="fill-warn stroke-warn" strokeWidth={font * 0.12} strokeLinejoin="round" />
-              <text x={gx + font * 2.5} y={gy + font * 1.13} textAnchor="middle" dominantBaseline="central" className="fill-surface font-bold">!</text>
+              <text x={gx + font * 2.5} y={ly + font * 1.13} textAnchor="middle" dominantBaseline="central" className="fill-surface font-bold">!</text>
             </g>
           )}
         </g>
@@ -474,8 +595,8 @@ function LambriStrips({ box, lambri, stroke }: { box: Rect; lambri: Lambri; stro
   );
 }
 
-function SlidingPanels({ n, opening, sb, stroke, fillClass, lambri }: {
-  n: number; opening: Rect; sb: number; stroke: number; fillClass: string; lambri: Lambri | null;
+function SlidingPanels({ n, opening, sb, stroke, fillClass, lambri, grid }: {
+  n: number; opening: Rect; sb: number; stroke: number; fillClass: string; lambri: Lambri | null; grid?: Grid | null;
 }) {
   return (
     <>
@@ -488,6 +609,7 @@ function SlidingPanels({ n, opening, sb, stroke, fillClass, lambri }: {
             <Mitres outer={p} inner={inner} stroke={stroke * 0.7} />
             <rect x={inner.x} y={inner.y} width={inner.w} height={inner.h} className={`${fillClass} stroke-line-strong`} strokeWidth={stroke * 0.6} />
             {lambri && <LambriStrips box={inner} lambri={lambri} stroke={stroke} />}
+            {grid && <GridBars box={inner} grid={grid} stroke={stroke} />}
             <path d={`M${cx - a} ${cy} H${cx + a} M${cx - a * 0.6} ${cy - a * 0.35} L${cx - a} ${cy} L${cx - a * 0.6} ${cy + a * 0.35} M${cx + a * 0.6} ${cy - a * 0.35} L${cx + a} ${cy} L${cx + a * 0.6} ${cy + a * 0.35}`}
               className="fill-none stroke-ink/70" strokeWidth={stroke * 1.6} strokeLinecap="round" strokeLinejoin="round" />
           </g>

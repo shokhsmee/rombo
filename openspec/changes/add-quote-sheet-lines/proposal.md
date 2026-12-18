@@ -1,4 +1,4 @@
-# Change: add-quote-sheet-lines  (status: proposed)
+# Change: add-quote-sheet-lines  (status: Part A deployed 2026-12-18, Part B built — design.md)
 
 Continues `adopt-profstroy-builder` / `add-window-constructor`. Source: the workshop's own quote sheets and a video of
 how they draw an order today (2026-12-18).

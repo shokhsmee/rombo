@@ -10,11 +10,19 @@
 - [x] 1.6 Chizma PDF: sill and dismantling in the construction data
 - [x] 1.7 Guide chapter + CHANGELOG
 
-## Part B — shapes and joints (each with a design note first)
-- [ ] 2.1 Arched frame
-- [ ] 2.2 Coupling two constructions
-- [ ] 2.3 Glass grid (Шотланка)
-- [ ] 2.4 Frame extenders, door threshold
+## Part B — shapes and joints (design.md D1–D6)
+- [x] 2.1 Arched frame: engine (arc pieces, bent beads, imposts to the curve, cells under it), role `arch`; tests
+- [x] 2.2 Joints with the next construction (`joins`): bar roles `connector`, `adapter`; tests
+- [x] 2.3 Glass grid (`grid` on a glass leaf): roles `grid_wide`, `grid_narrow`, `grid_cross`, `grid_end`, `grid_m2`
+- [x] 2.4 Frame extenders (`extenders`, bar role `extender`, result `outer`), door threshold (`threshold`, bar role
+      `threshold`); migration 0008
+- [x] 2.5 Unmapped arch and grid show under "Narx ro'yxatida bog'lanmagan" instead of vanishing
+- [x] 2.6 Editor: Arka / Ostona / per-side extender and joint, Shotlanka on a glass cell, "Arkali" template; sash
+      choices off under the arch
+- [x] 2.7 Screen drawing and Chizma PDF: arch with clipped cells and rise size, extender bands and overall sizes,
+      joint bands, threshold, grid bars; data page table "Arka, kengaytirgich, ulanish, shotlanka"
+- [x] 2.8 Guide chapter + CHANGELOG
+- [ ] 2.9 Workshop answers to questions 6–11 (design.md); map the roles on Rombo Termo 65 after them
 
 ## Part C — sales
 - [ ] 3.1 Variants in other systems

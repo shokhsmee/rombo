@@ -60,13 +60,24 @@ class Role(models.TextChoices):
     GLASS_UNITS = "glass_units", "Oyna paketi (dona)"
     CORNERS = "corners", "Burchaklar: rom + tabaqalar (yolka)"
     DISMANTLE = "dismantle", "Demontaj (belgilangan konstruksiyaga)"
+    # add-quote-sheet-lines Part B (design.md D1–D5)
+    ARCH = "arch", "Arka: egilgan profil va shtapik, metr"
+    EXTENDER = "extender", "Rom kengaytirgichi (РАС)"
+    THRESHOLD = "threshold", "Ostona (porog)"
+    CONNECTOR = "connector", "Biriktirgich (Соединитель)"
+    ADAPTER = "adapter", "Adapter truba"
+    GRID_WIDE = "grid_wide", "Shotlanka keng, metr"
+    GRID_NARROW = "grid_narrow", "Shotlanka tor, metr"
+    GRID_CROSS = "grid_cross", "Shotlanka kesishmasi (plyus)"
+    GRID_END = "grid_end", "Shotlanka uchi (finish)"
+    GRID_M2 = "grid_m2", "Shotlankali oyna maydoni (xizmat)"
 
 
 BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.DOOR_MULLION, Role.SHTULP,
-             Role.BEAD, Role.REINFORCEMENT}
+             Role.BEAD, Role.REINFORCEMENT, Role.EXTENDER, Role.THRESHOLD, Role.CONNECTOR, Role.ADAPTER}
 LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RUBBER_OPENING, Role.RAIL,
-                Role.LAMBRI_LENGTH}
-AREA_ROLES = {Role.AREA, Role.PANEL, Role.LAMBRI}
+                Role.LAMBRI_LENGTH, Role.ARCH, Role.GRID_WIDE, Role.GRID_NARROW}
+AREA_ROLES = {Role.AREA, Role.PANEL, Role.LAMBRI, Role.GRID_M2}
 ROLE_UNIT = {**{r: Unit.BARS for r in BAR_ROLES}, **{r: Unit.M for r in LENGTH_ROLES},
              **{r: Unit.M2 for r in AREA_ROLES}}
 
