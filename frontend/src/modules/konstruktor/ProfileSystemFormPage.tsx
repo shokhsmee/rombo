@@ -27,7 +27,7 @@ const EMPTY: Values = {
   name: "", price_list_id: null, product_type_id: null, bar_length_mm: "6500", kerf_mm: "5", trim_mm: "0", junk_pct: "3",
   frame_width: "60", mullion_width: "80", sash_width: "76", weld_allowance: "3", mullion_allowance: "6", sash_overlap: "8",
   glass_deduction_fixed: "10", glass_deduction_sash: "10", bead_allowance: "0", slide_overlap: "0",
-  shtulp_gap: "0", shtulp_deduction: "0", sash_min_width: "0", sash_max_width: "0", sash_min_height: "0", sash_max_height: "0",
+  shtulp_gap: "0", shtulp_deduction: "0", reinforcement_deduction: "0", sill_overhang: "100", sash_min_width: "0", sash_max_width: "0", sash_min_height: "0", sash_max_height: "0",
   default_glass_id: null, needs_check: true, is_active: true, notes: "", offcuts_enabled: false, offcut_min_mm: "500", items: [],
 };
 
@@ -44,6 +44,8 @@ const PARAM_INFO: Record<ParamKey, { label: string; hint: string }> = {
   slide_overlap: { label: "Razdvijnoy ustamasi", hint: "Yonma-yon relslardagi ikki tabaqa bir-birini necha mm yopadi" },
   shtulp_gap: { label: "Shtulp oralig'i", hint: "Shtulpda ikki tabaqaning tashqi chetlari orasidagi masofa" },
   shtulp_deduction: { label: "Shtulp ayirmasi", hint: "Shtulp kesimi = tabaqa bo'yi − shu" },
+  reinforcement_deduction: { label: "Armatura ayirmasi", hint: "Metall = profil detali − har uchidan shu («Armatura» bog'langanda)" },
+  sill_overhang: { label: "Podokonnik ustamasi", hint: "Podokonnik uzunligi = eni + shu (ikki uchi birga)" },
 };
 const LIMIT_LABEL: Record<LimitKey, string> = {
   sash_min_width: "Eni, kamida", sash_max_width: "Eni, ko'pi bilan", sash_min_height: "Bo'yi, kamida", sash_max_height: "Bo'yi, ko'pi bilan",

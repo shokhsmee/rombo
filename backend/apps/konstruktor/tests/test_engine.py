@@ -229,6 +229,10 @@ def test_schema_1_results_did_not_change():
         assert (res["counts"].pop("shtulp"), res["counts"].pop("net")) == (0, 0)
         # add-section-sizes-and-lambri: totals of lambri strips (the golden drawings have no lambri)
         assert (res["counts"].pop("lambri_strips"), res["lengths_m"].pop("lambri")) == (0, 0)
+        # add-quote-sheet-lines: cleats follow the sashes; the opening seal is new; no sill or dismantling was drawn
+        assert res["counts"].pop("corners") == 4 + 4 * res["counts"]["sash"], case["name"]
+        assert (res["counts"].pop("dismantle"), res.pop("sill")) == (0, None)
+        assert res["lengths_m"].pop("rubber_opening") >= 0
         assert res == case["result"], case["name"]
 
 

@@ -26,7 +26,11 @@ export type Leaf = { fill?: Fill; glass?: number | null; sash?: Sash | null; lam
 /** With a `sash` the imposts stand inside that sash (a balcony door with a crossbar); sizes still span the whole cell. */
 export type SplitCell = { split: "v" | "h"; sizes: number[]; cells: Cell[]; dividers?: Divider[]; sash?: Sash | null };
 export type Cell = Leaf | SplitCell;
-export type Design = { w: number; h: number; root: Cell };
+/** A window sill: a price-list line and its length in mm; without `length` it is the width + the system's sill
+ *  overhang (add-quote-sheet-lines). */
+export type Sill = { item: number; length?: number | null };
+/** `sill` and `dismantle` (an old window is taken out for this one) belong to the construction as a whole. */
+export type Design = { w: number; h: number; root: Cell; sill?: Sill | null; dismantle?: boolean };
 
 export const isSplit = (c: Cell): c is SplitCell => "split" in c && !!(c as SplitCell).split;
 
@@ -308,7 +312,7 @@ export function sectionMax(d: Design, path: Path, dir: "v" | "h", from?: "before
 }
 
 /** Scale every split so the design fits a new outer size, keeping proportions. */
-export const resizeOuter = (d: Design, w: number, h: number): Design => ({ w, h, root: fitCell(d.root, w, h) });
+export const resizeOuter = (d: Design, w: number, h: number): Design => ({ ...d, w, h, root: fitCell(d.root, w, h) });
 
 /** Put one glass (or the system's own: null) into every glazed cell. */
 export function withGlass(d: Design, glass: number | null): Design {

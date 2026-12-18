@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 
 import { useCan } from "@/auth/AuthProvider";
 import { ActionBar, DeleteButton, RecordNav, RecordPage, Sheet } from "@/components/Record";
-import { Button, Dialog, Field, IconButton, Input, Kpi, Segmented, Select, Textarea } from "@/components/ui";
+import { Button, Dialog, Field, IconButton, Input, Kpi, Segmented, Select, Textarea, Toggle } from "@/components/ui";
 import { apiError } from "@/lib/api";
 import { fmtMoney, toNum } from "@/lib/format";
 import { notifyError, notifyOk } from "@/lib/notify";
@@ -172,7 +172,7 @@ export function ConstructionEditorPage() {
   const pickSystem = (id: number | null) => {
     const listOf = (sid: number | null) => systems.data?.items.find((s) => s.id === sid)?.price_list.id;
     if (listOf(id) !== (listOf(meta.system_id) ?? system?.price_list_id)) {
-      setDesign((d) => withGlass(d, null));
+      setDesign((d) => ({ ...withGlass(d, null), sill: null })); // a sill line belongs to the old list too
       setStart(null);
     }
     setMeta({ ...meta, system_id: id });
@@ -388,6 +388,8 @@ export function ConstructionEditorPage() {
               <Field label="Buyurtma turi" hint={!meta.product_type_id && system?.product_type ? `Tizimdan: ${system.product_type.name}` : undefined}>
                 <RefSelect kind="product_type" value={meta.product_type_id} onChange={(x) => setMeta({ ...meta, product_type_id: x })} />
               </Field>
+              <Extras design={design} items={priceList?.items ?? []} overhang={toNum(system?.sill_overhang ?? "100")}
+                onChange={(patch) => setDesign((d) => ({ ...d, ...patch }))} />
               <Field label="Izoh"><Textarea rows={2} value={meta.notes} onChange={(e) => setMeta({ ...meta, notes: e.target.value })} /></Field>
             </fieldset>
           </Panel>
@@ -407,7 +409,7 @@ export function ConstructionEditorPage() {
       <Dialog open={templates && editable} onClose={() => setTemplates(false)} title="Shablon tanlang" width="max-w-3xl">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {TEMPLATES.map((t) => (
-            <button key={t.key} type="button" onClick={() => { setDesign(withGlass(structuredClone(t.design), start?.glass ?? null)); setSel(null); setTemplates(false); }}
+            <button key={t.key} type="button" onClick={() => { setDesign({ ...withGlass(structuredClone(t.design), start?.glass ?? null), sill: design.sill, dismantle: design.dismantle }); setSel(null); setTemplates(false); }}
               className="press grid gap-2 rounded-xl border border-line bg-surface p-3 text-left hover:border-accent">
               <WindowDrawing design={t.design} compact className="h-28 w-full" />
               <span className="text-sm font-medium">{t.label}</span>
@@ -457,6 +459,43 @@ function MmInput({ value, onCommit, disabled, min = 300, max = 6000, whole }: {
     <Input inputMode="numeric" className="text-right tabular" value={text} disabled={disabled} error={bad ? `${min}–${max}` : undefined}
       onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === "Enter" && commit()}
       onFocus={(e) => e.target.select()} />
+  );
+}
+
+const SILL = /подокон|под\s*оконник|podokon/i;
+
+/** Sill and dismantling: lines of the quote sheet that belong to the construction, not to a cell
+ *  (add-quote-sheet-lines). The sill follows the width until a length is typed. */
+function Extras({ design, items, overhang, onChange }: {
+  design: Design; items: { id?: number; name: string; unit: string; price: string; is_active: boolean }[]; overhang: number;
+  onChange: (patch: Partial<Design>) => void;
+}) {
+  const named = items.filter((i) => i.is_active && SILL.test(i.name));
+  const choices = named.length ? named : items.filter((i) => i.is_active);
+  const sill = design.sill ?? null;
+  const auto = design.w + overhang;
+  return (
+    <div className="grid gap-3 rounded-lg border border-line p-3">
+      <Field label="Podokonnik" hint={named.length ? undefined : "Narx ro'yxatida «Подокон…» qatori yo'q — istalgan qatorni tanlash mumkin"}>
+        <Select value={sill?.item ?? ""} onChange={(e) => {
+          const item = Number(e.target.value) || null;
+          onChange({ sill: item ? { item, length: sill?.length ?? null } : null });
+        }}>
+          <option value="">Yo'q</option>
+          {choices.map((i) => <option key={i.id} value={i.id}>{i.name} · {i.unit} · {Number(i.price)}</option>)}
+        </Select>
+      </Field>
+      {sill && (
+        <Field label="Podokonnik uzunligi, mm" hint={sill.length == null ? `Eni + ${overhang} mm` : (
+          <button type="button" className="text-accent hover:underline" onClick={() => onChange({ sill: { item: sill.item, length: null } })}>
+            Eniga qaytarish ({auto} mm)
+          </button>)}>
+          <MmInput whole min={100} max={8000} value={sill.length ?? auto}
+            onCommit={(length) => onChange({ sill: { item: sill.item, length: length === auto ? null : length } })} />
+        </Field>
+      )}
+      <Toggle checked={!!design.dismantle} label="Demontaj — eski deraza olinadi" onChange={(on) => onChange({ dismantle: on || undefined })} />
+    </div>
   );
 }
 
