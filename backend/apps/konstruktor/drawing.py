@@ -57,7 +57,8 @@ GAP = 7 * mm
 MAX_PER_PAGE, MIN_SCALE, MAX_SCALE = 6, 1 / 80, 1 / 10
 
 ROLE_LABEL = {"frame": "Rom (L)", "sash": "Tabaqa (Z)", "door_sash": "Eshik tabaqasi",
-              "sliding_sash": "Razdvijnoy tabaqa", "mullion": "Impost (T)", "shtulp": "Shtulp", "bead": "Shtapik"}
+              "sliding_sash": "Razdvijnoy tabaqa", "mullion": "Impost (T)", "door_mullion": "Eshik imposti",
+              "shtulp": "Shtulp", "bead": "Shtapik", "reinforcement": "Armatura"}
 SASH_LABEL = {"turn": "Burilma", "tilt": "Fortochka", "tilt_turn": "Burilma-qiyalama", "door": "Eshik",
               "sliding": "Razdvijnoy"}
 HINGE_LABEL = {"left": "chap", "right": "o'ng", "top": "tepa", "bottom": "past"}
@@ -88,6 +89,7 @@ class SheetData:
     items: list[Item]
     summary: dict  # services.price_lines
     glass_names: dict[int, str] = field(default_factory=dict)
+    sill_names: dict[int, str] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     dims: str = "all"  # one of DIMS; the data pages always have every size
 
@@ -855,6 +857,18 @@ def sash_rows(items: list[Item]) -> list[list]:
     return out
 
 
+def extra_rows(items: list[Item], names: dict[int, str]) -> list[list]:
+    """Sill and dismantling of every construction that has them (add-quote-sheet-lines)."""
+    out = []
+    for it in items:
+        sill, dismantle = it.result.get("sill"), it.result["counts"].get("dismantle")
+        if not sill and not dismantle:
+            continue
+        out.append([it.code, names.get(sill["item"], "—") if sill else "—", num(sill["length"], 1) if sill else "—",
+                    "ha" if dismantle else "—", str(it.count)])
+    return out
+
+
 def _data_story(data: SheetData) -> list:
     h1 = ParagraphStyle("h1", fontName=BOLD, fontSize=13, leading=16, textColor=INK)
     h2 = ParagraphStyle("h2", fontName=BOLD, fontSize=9.5, leading=12, textColor=INK, spaceBefore=10, spaceAfter=4, keepWithNext=1)
@@ -903,6 +917,12 @@ def _data_story(data: SheetData) -> list:
         story += [Paragraph("Tabaqalar", h2), _table(
             ["Konstruksiya", "Katak", "Turi", "Eni × bo'yi, mm", "Lup", "Ruchka, pastdan", "Belgi", "Jami"], sashes,
             [26, 16, 32, 32, 14, 28, 30, 12], {3, 7}, {3})]
+
+    extras = extra_rows(items, data.sill_names)
+    if extras:
+        story += [Paragraph("Podokonnik va demontaj", h2), _table(
+            ["Konstruksiya", "Podokonnik", "Uzunligi, mm", "Demontaj", "Soni"], extras,
+            [28, 70, 30, 24, 18], {2, 4}, {2})]
 
     other = [ln for ln in s["lines"] if not ln["bars"] and ln["item_id"] not in data.glass_names]
     if other:

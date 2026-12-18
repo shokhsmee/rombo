@@ -65,7 +65,8 @@ other systems' price lists from the xls (inactive, "Sex tasdiqlamagan" until che
 - Apps: `konstruktor` (engine, models, services, drawing PDF), frontend `modules/konstruktor`.
 - Migration: role choices + two system fields (`reinforcement_deduction`, `sill_overhang`), defaults 0 / 100.
 - Endpoints unchanged; the design JSON gains optional `sill` and `dismantle`; the engine output gains counts/lengths.
-- Existing constructions: same result until their system maps the new roles; Rombo Termo 65 gets «Елка+клей» →
+- Existing constructions: same result until their system maps the new roles and they are saved again (a system
+  change never re-cuts a drawn construction, as before); Rombo Termo 65 gets «Елка+клей» →
   `corners` and «Резина A005» → `rubber_opening` only after the workshop confirms the counts.
 
 ## Open questions for the workshop

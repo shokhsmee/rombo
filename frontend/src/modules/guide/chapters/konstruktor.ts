@@ -203,6 +203,18 @@ export const CHAPTERS: GuideSection[] = [
         ],
       },
       {
+        h: "Podokonnik, demontaj va smeta qatorlari",
+        text: "Smeta varag'idagi qatorlar endi chizmadan hisoblanadi. Konstruksiya oynasida, «Konstruksiya» bo'limida: «Podokonnik» — narx ro'yxatidagi «Подокон …» qatori va uzunligi; «Demontaj» — eski deraza olinadi.",
+        points: [
+          "Podokonnik uzunligi o'zi: eni + tizimdagi «Podokonnik ustamasi» (odatda 100 mm). Boshqa son yozsangiz — shu qoladi; «Eniga qaytarish» avtomatikka qaytaradi.",
+          "Qatori metrda (м) bo'lsa — metr hisoblanadi (1400 mm, 3 dona, ustama 100 → 4,5 m); donada (шт) bo'lsa — dona.",
+          "Profil tizimida bog'lansa: «Burchaklar (yolka)» — rom va har tabaqaga 4 tadan; «O'rta rezina» — tabaqa ochig'i perimetri, metr; «Demontaj» — belgilangan har konstruksiyaga.",
+          "«Armatura» bog'lansa, rom, tabaqa, impost va shtulp ichiga metall qo'shiladi (uzunligi − «Armatura ayirmasi» har uchidan) va Raskroyda kesiladi.",
+          "«Eshik imposti (Balkon T)» bog'lansa, eshik tabaqasi bor konstruksiyadagi impostlar shu profildan kesiladi.",
+          "Tizimdagi o'zgarish chizilgan konstruksiyalarga darrov o'tmaydi — konstruksiyani ochib «Saqlash» ni bosing.",
+        ],
+      },
+      {
         h: "Profil tizimi (sozlamalar)",
         text: "Konstruktor qanday hisoblashi profil tizimida yoziladi: profil enlari, zaxiralar, oyna ayirmalari va narx ro'yxatiga bog'lanish. Buni rahbar yoki texnolog bir marta sozlaydi: Sozlamalar → Profil tizimlari.",
         shot: {

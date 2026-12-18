@@ -62,12 +62,13 @@ class SystemSerializer(SystemListSerializer):
                   "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance", "sash_overlap",
                   "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance", "slide_overlap", "shtulp_gap",
                   "shtulp_deduction", "sash_min_width", "sash_max_width", "sash_min_height", "sash_max_height", "junk_pct",
-                  "default_glass_id", "offcuts_enabled", "offcut_min_mm", "notes", "items", "updated_at"]
+                  "reinforcement_deduction", "sill_overhang", "default_glass_id", "offcuts_enabled", "offcut_min_mm",
+                  "notes", "items", "updated_at"]
         extra_kwargs = {f: {"min_value": 0} for f in (
             "kerf_mm", "trim_mm", "frame_width", "mullion_width", "sash_width", "weld_allowance", "mullion_allowance",
             "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
             "slide_overlap", "shtulp_gap", "shtulp_deduction", "sash_min_width", "sash_max_width", "sash_min_height",
-            "sash_max_height", "junk_pct")}
+            "sash_max_height", "junk_pct", "reinforcement_deduction", "sill_overhang")}
 
 
 class ConstructionSerializer(serializers.ModelSerializer):

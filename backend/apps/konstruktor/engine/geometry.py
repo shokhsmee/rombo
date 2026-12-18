@@ -24,6 +24,13 @@ Schema 2 (adopt-profstroy-builder D1) adds, all optional, so a schema 1 document
 
 add-section-sizes-and-lambri adds, optional: `lambri` {"width": mm, "dir": "h" | "v"} on a lambri leaf — the strip
 (lamel) width and whether the strips lie (h) or stand (v). Without it a lambri cell is 100 mm strips lying.
+
+add-quote-sheet-lines adds, optional, on the document itself: `sill` {"item": price-list item id, "length": mm} — a
+window sill; without `length` it is the outer width + `Params.sill_overhang` — and `dismantle` (bool): an old window
+is taken out for this one. The engine returns `sill` {item, length} and `counts.dismantle`; the price-list item is
+the service's to check. It also returns `counts.corners` (frame + sash corners), `lengths_m.rubber_opening` (the
+frame rebate around every sash opening), reinforcement pieces when `Params.reinforce`, and `door_mullion` pieces
+instead of `mullion` in a construction with a door sash when `Params.door_mullion`.
 """
 
 from __future__ import annotations
@@ -32,6 +39,7 @@ import math
 from dataclasses import dataclass, field
 
 MIN_SIZE, MAX_SIZE = 300, 6000  # outer size, mm
+MIN_SILL, MAX_SILL = 100, 8000  # sill length, mm
 MIN_CELL = 150  # a cell narrower than this cannot be glazed or opened
 FILLS = ("glass", "panel", "lambri")
 SASH_TYPES = ("turn", "tilt", "tilt_turn", "door", "sliding")
@@ -75,11 +83,16 @@ class Params:
     sash_max_width: float = 0
     sash_min_height: float = 0
     sash_max_height: float = 0
+    reinforcement_deduction: float = 0  # steel piece = profile piece − this at each end (PVC)
+    sill_overhang: float = 100  # default sill length = outer width + this
+    # what the system maps, so a result carries only what the workshop makes (add-quote-sheet-lines)
+    reinforce: bool = False  # steel inside every frame, sash, impost and shtulp piece
+    door_mullion: bool = False  # imposts of a construction with a door sash are the door impost profile
 
 
 @dataclass
 class Piece:
-    role: str  # frame | sash | door_sash | sliding_sash | mullion | shtulp | bead
+    role: str  # frame | sash | door_sash | sliding_sash | mullion | door_mullion | shtulp | bead | reinforcement
     length: float
     label: str
 
@@ -98,6 +111,8 @@ class Result:
     counts: dict[str, float] = field(default_factory=dict)
     lengths_m: dict[str, float] = field(default_factory=dict)
     warnings: list[dict] = field(default_factory=list)  # {path, code, text}: can be made, but look at it
+    sill: dict | None = None  # {item, length}
+    door_block: bool = False  # has a door sash: its imposts may be the door impost profile
 
     @property
     def area_m2(self) -> float:
@@ -107,7 +122,8 @@ class Result:
         return {"w": self.w, "h": self.h, "area_m2": round(self.area_m2, 4),
                 "pieces": [p.as_dict() for p in self.pieces], "glass": self.glass, "fills": self.fills,
                 "cells": self.cells, "counts": self.counts,
-                "lengths_m": {k: round(v, 3) for k, v in self.lengths_m.items()}, "warnings": self.warnings}
+                "lengths_m": {k: round(v, 3) for k, v in self.lengths_m.items()}, "warnings": self.warnings,
+                "sill": self.sill}
 
 
 def _r(v: float) -> float:
@@ -135,7 +151,23 @@ def validate(design: dict) -> tuple[float, float, dict]:
             raise EngineError(f"{name} {MIN_SIZE}–{MAX_SIZE} mm oralig'ida bo'lsin", path)
     root = design.get("root") or {"fill": "glass"}
     _check_cell(root, w, h, "root")
+    _check_extras(design)
     return w, h, root
+
+
+def _check_extras(design: dict) -> None:
+    if not isinstance(design.get("dismantle", False), bool):
+        raise EngineError("Demontaj belgisi noto'g'ri", "dismantle")
+    sill = design.get("sill")
+    if sill is None:
+        return
+    item = sill.get("item") if isinstance(sill, dict) else None
+    if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
+        raise EngineError("Podokonnikni tanlang", "sill")
+    if sill.get("length") is not None:
+        length = _num(sill["length"], "sill", "Podokonnik uzunligi")
+        if not MIN_SILL <= length <= MAX_SILL:
+            raise EngineError(f"Podokonnik uzunligi {MIN_SILL}–{MAX_SILL} mm bo'lsin", "sill")
 
 
 def _check_cell(cell: dict, w: float, h: float, path: str, in_sash: bool = False) -> None:
@@ -258,17 +290,47 @@ def calculate(design: dict, p: Params) -> Result:
                             "mullion_ends", "glass_units", "shtulp", "net"), 0.0)
     counts["constructions"] = 1
     counts["lambri_strips"] = 0
-    lengths = dict.fromkeys(("rubber_glass", "rubber_sash", "rubber_frame", "mullion", "rail", "lambri"), 0.0)
+    counts["dismantle"] = 1 if design.get("dismantle") else 0
+    lengths = dict.fromkeys(("rubber_glass", "rubber_sash", "rubber_frame", "rubber_opening", "mullion", "rail",
+                             "lambri"), 0.0)
     lengths["rubber_frame"] = 2 * (w + h - 4 * p.frame_width) / 1000
     res.counts, res.lengths_m = counts, lengths
+    res.door_block = p.door_mullion and _has_door(root)
     _walk(root, 0, 0, w, h, (p.frame_width,) * 4, "root", p, res)
     res.counts["mullion_ends"] = 2 * res.counts["mullion"]
+    res.counts["corners"] = 4 + 4 * res.counts["sash"]  # every frame and sash (sliding panel too) has four
+    if p.reinforce:
+        _reinforce(res, p)
+    if design.get("sill"):
+        s = design["sill"]
+        length = float(s["length"]) if s.get("length") is not None else w + p.sill_overhang
+        res.sill = {"item": s["item"], "length": _r(length)}
     res.counts["glass_units"] = len(res.glass)
     res.counts["area_m2"] = round(res.area_m2, 4)
     res.counts["panel_m2"] = round(sum(f["m2"] for f in res.fills if f["fill"] == "panel"), 4)
     res.counts["lambri_m2"] = round(sum(f["m2"] for f in res.fills if f["fill"] == "lambri"), 4)
     res.counts["glass_m2"] = round(sum(g["m2"] for g in res.glass), 4)
     return res
+
+
+def _has_door(cell: dict) -> bool:
+    return (cell.get("sash") or {}).get("type") == "door" or any(map(_has_door, cell.get("cells") or []))
+
+
+REINFORCED = ("frame", "sash", "door_sash", "sliding_sash", "mullion", "door_mullion", "shtulp")
+
+
+def _reinforce(res: Result, p: Params) -> None:
+    """A steel piece inside every reinforced profile piece, shorter by the deduction at each end."""
+    steel = []
+    for piece in res.pieces:
+        if piece.role not in REINFORCED:
+            continue
+        length = piece.length - 2 * p.reinforcement_deduction
+        if length <= 0:
+            raise EngineError(f"Armatura uchun joy qolmadi: {piece.label}")
+        steel.append(Piece("reinforcement", length, f"Armatura — {piece.label}"))
+    res.pieces += steel
 
 
 def is_shtulp(cell: dict, i: int) -> bool:
@@ -392,7 +454,7 @@ def _split(cell, x, y, w, h, edges, path, p: Params, res: Result, sash_size) -> 
             continue
         res.counts["mullion"] += 1
         label = f"Impost {res.counts['mullion']:.0f} — {'vertikal' if vertical else 'gorizontal'}"
-        res.pieces.append(Piece("mullion", clear + p.mullion_allowance,
+        res.pieces.append(Piece("door_mullion" if res.door_block else "mullion", clear + p.mullion_allowance,
                                 label + (", tabaqa ichida" if sash_size else "")))
         res.lengths_m["mullion"] += clear / 1000
 
@@ -414,6 +476,7 @@ def _sash(sash: dict, ow: float, oh: float, tag: str, path: str, p: Params, res:
     res.counts[stype] += 1
     res.counts["net"] += bool(sash.get("net"))
     res.lengths_m["rubber_sash"] += 2 * (sw + sh) / 1000
+    res.lengths_m["rubber_opening"] += 2 * (ow + oh) / 1000  # the frame's rebate the sash closes onto
     _check_limits(sw, sh, tag, path, p, res)
     return sw, sh
 

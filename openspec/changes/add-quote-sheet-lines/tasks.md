@@ -1,14 +1,14 @@
 # Tasks: add-quote-sheet-lines
 
 ## Part A — sheet lines
-- [ ] 1.1 Roles `corners`, `rubber_opening`, `reinforcement`, `door_mullion`, `dismantle`; system fields
+- [x] 1.1 Roles `corners`, `rubber_opening`, `reinforcement`, `door_mullion`, `dismantle`; system fields
       `reinforcement_deduction`, `sill_overhang`; migration
-- [ ] 1.2 Engine: corner count, opening perimeter, reinforcement pieces, door-impost pieces; tests
-- [ ] 1.3 Design keys `sill`, `dismantle`; validation; sill line in the price; tests
-- [ ] 1.4 Raskroy cuts reinforcement and door imposts like other bars
-- [ ] 1.5 Editor: Podokonnik select + length, Demontaj toggle; system form: new values and roles
-- [ ] 1.6 Chizma PDF: sill and dismantling in the construction data
-- [ ] 1.7 Guide chapter + CHANGELOG
+- [x] 1.2 Engine: corner count, opening perimeter, reinforcement pieces, door-impost pieces; tests
+- [x] 1.3 Design keys `sill`, `dismantle`; validation; sill line in the price; tests
+- [x] 1.4 Raskroy cuts reinforcement and door imposts like other bars
+- [x] 1.5 Editor: Podokonnik select + length, Demontaj toggle; system form: new values and roles
+- [x] 1.6 Chizma PDF: sill and dismantling in the construction data
+- [x] 1.7 Guide chapter + CHANGELOG
 
 ## Part B — shapes and joints (each with a design note first)
 - [ ] 2.1 Arched frame

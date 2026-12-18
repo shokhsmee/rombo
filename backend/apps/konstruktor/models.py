@@ -32,11 +32,14 @@ class Role(models.TextChoices):
     DOOR_SASH = "door_sash", "Eshik tabaqasi profili"
     SLIDING_SASH = "sliding_sash", "Razdvijnoy tabaqa profili"
     MULLION = "mullion", "Impost profili (T)"
+    DOOR_MULLION = "door_mullion", "Eshik imposti (Balkon T)"
     SHTULP = "shtulp", "Shtulp profili"
     BEAD = "bead", "Shtapik"
+    REINFORCEMENT = "reinforcement", "Armatura (metall, PVX)"
     RUBBER_GLASS = "rubber_glass", "Oyna rezinasi (oyna perimetri)"
     RUBBER_SASH = "rubber_sash", "Tabaqa rezinasi (tabaqa perimetri)"
     RUBBER_FRAME = "rubber_frame", "Rom rezinasi (rom ichki perimetri)"
+    RUBBER_OPENING = "rubber_opening", "O'rta rezina (tabaqa ochig'i perimetri)"
     RAIL = "rail", "Razdvijnoy relsi"
     AREA = "area_m2", "Konstruksiya maydoni"
     PANEL = "panel_m2", "Panel maydoni"
@@ -55,11 +58,14 @@ class Role(models.TextChoices):
     SHTULP_COUNT = "shtulp_count", "Har shtulpga"
     NET = "net", "Moskit to'r (dona)"
     GLASS_UNITS = "glass_units", "Oyna paketi (dona)"
+    CORNERS = "corners", "Burchaklar: rom + tabaqalar (yolka)"
+    DISMANTLE = "dismantle", "Demontaj (belgilangan konstruksiyaga)"
 
 
-BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.SHTULP,
-             Role.BEAD}
-LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RAIL, Role.LAMBRI_LENGTH}
+BAR_ROLES = {Role.FRAME, Role.SASH, Role.DOOR_SASH, Role.SLIDING_SASH, Role.MULLION, Role.DOOR_MULLION, Role.SHTULP,
+             Role.BEAD, Role.REINFORCEMENT}
+LENGTH_ROLES = {Role.RUBBER_GLASS, Role.RUBBER_SASH, Role.RUBBER_FRAME, Role.RUBBER_OPENING, Role.RAIL,
+                Role.LAMBRI_LENGTH}
 AREA_ROLES = {Role.AREA, Role.PANEL, Role.LAMBRI}
 ROLE_UNIT = {**{r: Unit.BARS for r in BAR_ROLES}, **{r: Unit.M for r in LENGTH_ROLES},
              **{r: Unit.M2 for r in AREA_ROLES}}
@@ -83,6 +89,7 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
         "sash_min_height": "Tabaqa bo'yi, kamida", "sash_max_height": "Tabaqa bo'yi, ko'pi bilan",
         "junk_pct": "Chiqindi %", "default_glass": "Asosiy oyna",
         "offcuts_enabled": "Qoldiqlarni omborga olish", "offcut_min_mm": "Qoldiq, kamida",
+        "reinforcement_deduction": "Armatura ayirmasi", "sill_overhang": "Podokonnik ustamasi",
         "needs_check": "Tekshirilmagan", "is_active": "Faol",
     }
     CHATTER_NAME = "Profil tizimi"
@@ -107,6 +114,10 @@ class ProfileSystem(AuditModel, SoftDeleteModel):
     slide_overlap = mm("Razdvijnoy tabaqalar ustamasi, mm", "0")
     shtulp_gap = mm("Shtulpda ikki tabaqa orasi, mm", "0")
     shtulp_deduction = mm("Shtulp ayirmasi (tabaqa bo'yidan), mm", "0")
+    # add-quote-sheet-lines: the steel inside a PVC piece is this much shorter at each end; a sill is the
+    # construction width + this (both ends together) unless the construction gives its own length
+    reinforcement_deduction = mm("Armatura ayirmasi (har uchi), mm", "0")
+    sill_overhang = mm("Podokonnik ustamasi (ikki uchi birga), mm", "100")
     # what the hardware allows, sash outer size; 0 = not set. Outside it the drawing warns (adopt-profstroy-builder D5)
     sash_min_width = mm("Tabaqa eni, kamida, mm", "0")
     sash_max_width = mm("Tabaqa eni, ko'pi bilan, mm", "0")
