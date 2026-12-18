@@ -6,6 +6,7 @@ the web app's calls for its accounts (client.call), so a session never has two l
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 
@@ -18,6 +19,7 @@ from apps.telegram import ops, services
 
 log = logging.getLogger(__name__)
 RELOAD = 20  # seconds between re-reading the account list
+RPC_WAIT = 10  # seconds one BLPOP waits for a web-app call; the alive key is refreshed this often
 DEAD = ("AuthKeyUnregisteredError", "SessionRevokedError", "UserDeactivatedError", "AuthKeyDuplicatedError")
 
 
@@ -105,25 +107,34 @@ class Worker:
     # ---- the web app's calls, over Redis
     async def rpc(self):
         import redis.asyncio as aioredis
+        from redis.exceptions import RedisError
 
-        r = aioredis.Redis.from_url(settings.REDIS_URL)
+        # The read timeout must outlast the blocking BLPOP: with redis-py's default (5 s) every idle wait
+        # ended in TimeoutError, this task died unnoticed, the alive key expired and the web app opened a
+        # second connection for the session.
+        r = aioredis.Redis.from_url(settings.REDIS_URL, socket_timeout=RPC_WAIT + 5, socket_connect_timeout=5)
         alive, queue = tg.ALIVE.format(self.account.pk), tg.QUEUE.format(self.account.pk)
         try:
             while True:
-                await r.set(alive, 1, ex=tg.HEARTBEAT)
-                got = await r.blpop([queue], timeout=10)
-                if got is None:
-                    continue
-                job = json.loads(got[1])
                 try:
-                    out = {"result": await tg.run_op(self.client, job["op"], job.get("args") or {})}
-                except tg.TgError as e:
-                    out = {"error": str(e)}
-                reply = tg.REPLY.format(job["rid"])
-                await r.rpush(reply, json.dumps(out, default=str))
-                await r.expire(reply, 120)
+                    await r.set(alive, 1, ex=tg.HEARTBEAT)
+                    got = await r.blpop([queue], timeout=RPC_WAIT)
+                    if got is None:
+                        continue
+                    job = json.loads(got[1])
+                    try:
+                        out = {"result": await tg.run_op(self.client, job["op"], job.get("args") or {})}
+                    except tg.TgError as e:
+                        out = {"error": str(e)}
+                    reply = tg.REPLY.format(job["rid"])
+                    await r.rpush(reply, json.dumps(out, default=str))
+                    await r.expire(reply, 120)
+                except RedisError as e:  # Redis restarting: say so and keep serving once it is back
+                    log.warning("telegram: rpc for %s: %s", self.account, e)
+                    await asyncio.sleep(5)
         finally:
-            await r.delete(alive)
+            with contextlib.suppress(RedisError):
+                await r.delete(alive)
             await r.aclose()
 
 

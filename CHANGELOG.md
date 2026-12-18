@@ -57,6 +57,10 @@ Newest first. Each entry: date · change-id (if any) · what · why (one line).
   Why: redis-py 8's default 5 s read timeout equals channels_redis's 5 s blocking read, so an idle socket died
   with `TimeoutError: Timeout reading from 127.0.0.1:6379` (thousands a day in production) and missed events
   until the browser reconnected. Celery is not affected (kombu sets no read timeout, polls every 1 s).
+- fix(telegram) — The Telegram listener's loop for the web app's calls had the same fault: a 10 s BLPOP with a
+  5 s read timeout. It now reads for 15 s and logs a Redis error and goes on instead of dying.
+  Why: the loop died silently after 5 s idle, its alive key expired, and the web app then opened a second
+  connection with the same session, which the listener exists to prevent.
 
 ## 2026-12-16
 - `add-drawing-sheet`:

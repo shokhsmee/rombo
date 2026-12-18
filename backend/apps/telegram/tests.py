@@ -118,3 +118,53 @@ def test_open_send_and_owner_only(api, admin, fake_tg):
     assert them.post(f"{API}/telegram/chats/{chat['id']}/open/").status_code == 404
     assert them.patch(f"{API}/telegram/accounts/{pk}/", {"name": "x"}, format="json").status_code == 403
     assert them.post(f"{API}/telegram/accounts/{pk}/disconnect/").json()["status"] == "new"  # a manager may
+
+
+def test_rpc_read_timeout_outlasts_its_blocking_read_and_survives_redis_errors(monkeypatch):
+    """The listener's rpc loop blocks in BLPOP for RPC_WAIT seconds: a read timeout no longer than that
+    (redis-py's default is 5 s) killed the loop on every idle wait. A Redis error must not end it either."""
+    import asyncio
+
+    import redis.asyncio as aioredis
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    from apps.telegram import listener
+
+    seen = {}
+
+    class FakeRedis:
+        calls = 0
+
+        async def set(self, *a, **kw):
+            pass
+
+        async def blpop(self, keys, timeout):
+            seen["wait"] = timeout
+            FakeRedis.calls += 1
+            if FakeRedis.calls == 1:
+                raise RedisTimeout("Redis restarting")
+            raise asyncio.CancelledError  # second wait: the test is done
+
+        async def delete(self, *a):
+            pass
+
+        async def aclose(self):
+            pass
+
+    def from_url(url, **kwargs):
+        seen.update(kwargs)
+        return FakeRedis()
+
+    async def no_sleep(_):
+        pass
+
+    monkeypatch.setattr(aioredis.Redis, "from_url", staticmethod(from_url))
+    monkeypatch.setattr(listener.asyncio, "sleep", no_sleep)
+    w = listener.Worker.__new__(listener.Worker)
+    w.account, w.client = SimpleNamespace(pk=1), None
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(w.rpc())
+    assert FakeRedis.calls == 2  # the Redis error was logged, then the loop waited again
+    assert seen["socket_timeout"] >= seen["wait"] + 5
+    assert seen["socket_connect_timeout"]
