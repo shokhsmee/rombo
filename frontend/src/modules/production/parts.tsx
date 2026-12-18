@@ -6,6 +6,7 @@ import { Spinner } from "@/components/ui";
 const TONE: Record<string, string> = {
   primary: "bg-accent text-white hover:bg-accent-ink",
   ok: "bg-ok text-white hover:opacity-90",
+  bad: "bg-bad text-white hover:opacity-90",
   ghost: "border border-line-strong bg-surface text-ink hover:bg-ground",
 };
 const SIZE = {

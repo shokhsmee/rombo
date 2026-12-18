@@ -1,12 +1,15 @@
-"""All writes of the Ish doskasi (add-shop-floor, design D5–D7; add-shop-floor-timer-items-docs D1–D4). Every
-press locks its bosqich, writes a time log (with per-item counts and its duration) and tells open boards over
-/ws/live/ after the commit."""
+"""All writes of the Ish doskasi (add-shop-floor, design D5–D7; add-shop-floor-timer-items-docs D1–D4;
+add-shop-floor-stages D1–D4). Every press locks its bosqich, checks its start rule, writes a time log (with
+per-item counts and its duration) and tells open boards over /ws/live/ after the commit. Sifat nazorati:
+templates on the Uchastka are copied into each bosqich; required open checks block finishing it."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from apps.chatter.services import event
@@ -16,9 +19,13 @@ from apps.core.realtime import publish
 from apps.employees.models import Employee, EmployeeStatus
 from apps.production.models import (
     LIVE_STATUSES,
+    CheckKind,
+    CheckResult,
     Operation,
     OperationItem,
     OperationStatus,
+    QualityCheck,
+    QualityCheckTemplate,
     TimeLog,
     WorkOrder,
     WorkOrderItem,
@@ -26,6 +33,7 @@ from apps.production.models import (
     Workstation,
     WorkstationFile,
 )
+from apps.production.selectors import gate, prev_in_line
 
 PRODUCTION = "production"  # projects.ProjectStatus.PRODUCTION; compared by value so the hub stays unimported
 NO_EMPLOYEE = "Loginingiz xodimga bog'lanmagan — administratorga ayting"
@@ -44,19 +52,192 @@ def _publish(*, work_order_id: int | None = None, operation_id: int | None = Non
 # ------------------------------------------------------------------ Uchastkalar
 
 
-def workstation_create(*, actor, **fields) -> Workstation:
+@transaction.atomic
+def workstation_create(*, actor, checks: list[dict] | None = None, **fields) -> Workstation:
     ws = Workstation(**fields)
+    if "sort_order" not in fields:  # a new Uchastka goes to the end of the line
+        last = Workstation.objects.aggregate(m=Max("sort_order"))["m"] or 0
+        ws.sort_order = last + 10
     ws.stamp(actor, created=True)
     ws.save()
+    if checks:
+        _sync_templates(ws, checks, actor=actor)
+    _publish()
     return ws
 
 
-def workstation_update(ws: Workstation, *, actor, **fields) -> Workstation:
+@transaction.atomic
+def workstation_update(ws: Workstation, *, actor, checks: list[dict] | None = None, **fields) -> Workstation:
     for k, v in fields.items():
         setattr(ws, k, v)
     ws.stamp(actor)
     ws.save()
+    if checks is not None:
+        _sync_templates(ws, checks, actor=actor)
+    _publish()
     return ws
+
+
+@transaction.atomic
+def workstation_reorder(*, actor, ids: list[int]) -> None:
+    """The line order (design D4): 10, 20, 30… in the order given. Applies to naryads opened afterwards."""
+    if len(set(ids)) != len(ids):
+        raise ValidationFailed("Uchastka ikki marta berilgan", field="ids")
+    found = set(Workstation.objects.filter(pk__in=ids).values_list("pk", flat=True))
+    if found != set(ids):
+        raise ValidationFailed("Bunday uchastka yo'q", field="ids")
+    for i, pk in enumerate(ids, 1):
+        Workstation.objects.filter(pk=pk).update(
+            sort_order=i * 10, updated_by=actor, updated_at=timezone.now()
+        )
+    _publish()
+
+
+# ------------------------------------------------------------------ Sifat nazorati (design D3)
+
+CHECK_FIELDS = ("title", "kind", "unit", "min_value", "max_value", "required")
+
+
+def _limits(row: dict) -> dict:
+    """A template's (or one-off check's) fields, cleaned: a yes / no check has no unit or limits."""
+    title = (row.get("title") or "").strip()
+    if not title:
+        raise ValidationFailed("Tekshiruv nomini yozing", field="title")
+    kind = row.get("kind") or CheckKind.CHECK
+    lo, hi = row.get("min_value"), row.get("max_value")
+    if kind == CheckKind.CHECK:
+        unit, lo, hi = "", None, None
+    else:
+        unit = (row.get("unit") or "").strip()
+        if lo is not None and hi is not None and lo > hi:
+            raise ValidationFailed(f"«{title}»: kamida ko'pi bilandan katta", field="min_value")
+    return {
+        "title": title[:200],
+        "kind": kind,
+        "unit": unit[:20],
+        "min_value": lo,
+        "max_value": hi,
+        "required": bool(row.get("required", True)),
+    }
+
+
+def _copy(t: QualityCheckTemplate, op: Operation) -> QualityCheck:
+    return QualityCheck(
+        operation=op, template=t, sort_order=t.sort_order, **{f: getattr(t, f) for f in CHECK_FIELDS}
+    )
+
+
+def _sync_templates(ws: Workstation, rows: list[dict], *, actor) -> None:
+    """The Uchastka's checklist as the form sends it: rows with `id` are updated, without are created, missing
+    ones deleted. New templates reach bosqichlar of live naryads that have not started; existing checks keep
+    what they were done against."""
+    have = {t.pk: t for t in ws.check_templates.all()}
+    keep, added, changed = set(), [], []
+    for i, row in enumerate(rows):
+        data = _limits(row) | {"sort_order": (i + 1) * 10}
+        pk = row.get("id")
+        if pk:
+            t = have.get(pk)
+            if t is None:
+                raise ValidationFailed("Bu uchastkada bunday tekshiruv yo'q", field=f"checks.{i}.id")
+            if any(getattr(t, k) != v for k, v in data.items()):
+                for k, v in data.items():
+                    setattr(t, k, v)
+                t.save()
+                changed.append(t.title)
+            keep.add(pk)
+        else:
+            added.append(QualityCheckTemplate.objects.create(workstation=ws, **data))
+    gone = [t for pk, t in have.items() if pk not in keep]
+    for t in gone:
+        t.delete()
+    if added:
+        waiting = Operation.objects.filter(
+            workstation=ws,
+            work_order__status__in=LIVE_STATUSES,
+            status=OperationStatus.PENDING,
+            started_at__isnull=True,
+        )
+        QualityCheck.objects.bulk_create(_copy(t, op) for op in waiting for t in added)
+    parts = [f"+ {t.title}" for t in added] + [f"~ {x}" for x in changed] + [f"− {t.title}" for t in gone]
+    if parts:
+        event(ws, "Sifat nazorati: " + "; ".join(parts), actor=actor)
+
+
+def _fmt(d: Decimal | None) -> str:
+    return "" if d is None else f"{d.normalize():f}"
+
+
+def _bounds(c: QualityCheck) -> str:
+    lo, hi = _fmt(c.min_value), _fmt(c.max_value)
+    rng = f"{lo}–{hi}" if lo and hi else f"≥ {lo}" if lo else f"≤ {hi}" if hi else ""
+    return f"{rng} {c.unit}".strip()
+
+
+def _lock_live(op: Operation) -> Operation:
+    op = _lock(op)
+    if op.work_order.status not in LIVE_STATUSES:
+        raise Conflict("Naryad yopilgan")
+    if op.status == OperationStatus.DONE:
+        raise Conflict("Bosqich tugagan — tekshiruvni o'zgartirib bo'lmaydi")
+    return op
+
+
+@transaction.atomic
+def quality_check_record(
+    check: QualityCheck, *, actor, result: str | None = None, value: Decimal | None = None, note: str = ""
+) -> QualityCheck:
+    """The worker ticks a check or enters a measure. A measure passes inside its limits; a fail needs a note
+    and goes to the Loyiha's history. `result: ""` with no value clears the check."""
+    op = _lock_live(check.operation)
+    c = QualityCheck.objects.select_for_update().get(pk=check.pk)
+    note = (note or "").strip()
+    if c.kind == CheckKind.MEASURE and value is not None:
+        bad = (c.min_value is not None and value < c.min_value) or (
+            c.max_value is not None and value > c.max_value
+        )
+        result = CheckResult.FAIL if bad else CheckResult.PASS
+    elif result == CheckResult.OPEN:
+        value = None
+    elif c.kind == CheckKind.MEASURE:
+        raise ValidationFailed("O'lchovni kiriting", field="value")
+    elif result not in (CheckResult.PASS, CheckResult.FAIL):
+        raise ValidationFailed("«Ha» yoki «Yo'q»ni tanlang", field="result")
+    else:
+        value = None
+    if result == CheckResult.FAIL and not note:
+        raise ValidationFailed("Nosozlik sababini yozing", field="note")
+    was = (c.result, c.value, c.note)
+    c.result, c.value, c.note = result, value, note[:300]
+    c.checked_by, c.checked_at = (actor, timezone.now()) if result else (None, None)
+    c.save()
+    if result == CheckResult.FAIL and (c.result, c.value, c.note) != was:
+        got = f"{_fmt(value)} {c.unit}".strip() if value is not None else "yo'q"
+        rng = f" (ruxsat {_bounds(c)})" if _bounds(c) else ""
+        wo = op.work_order
+        event(
+            wo.project,
+            f"{wo.code} · {op.workstation.name}: sifat — «{c.title}» {got}{rng}: {c.note}",
+            actor=actor,
+        )
+    _publish(work_order_id=op.work_order_id, operation_id=op.pk)
+    return c
+
+
+@transaction.atomic
+def quality_check_add(op: Operation, *, actor, **fields) -> QualityCheck:
+    """A one-off check on one naryad's bosqich (the master's, design D3)."""
+    op = _lock_live(op)
+    last = op.checks.aggregate(m=Max("sort_order"))["m"] or 0
+    c = QualityCheck.objects.create(operation=op, sort_order=last + 10, **_limits(fields))
+    _publish(work_order_id=op.work_order_id, operation_id=op.pk)
+    return c
+
+
+def _require_checks(op: Operation) -> None:
+    open_ = list(op.checks.filter(required=True, result=CheckResult.OPEN).values_list("title", flat=True))
+    if open_:
+        raise Conflict("Sifat nazorati to'liq emas: " + ", ".join(open_))
 
 
 def workstation_delete(ws: Workstation, *, actor) -> None:
@@ -144,7 +325,7 @@ def work_order_create(*, actor, project, notes: str = "") -> WorkOrder:
     live = WorkOrder.objects.filter(project=project, status__in=LIVE_STATUSES).first()
     if live is not None:
         raise Conflict(f"Bu loyihada ochiq naryad bor: {live.code}")
-    stations = list(Workstation.objects.filter(is_active=True))
+    stations = list(Workstation.objects.filter(is_active=True).prefetch_related("check_templates"))
     if not stations:
         raise Conflict("Faol uchastka yo'q — avval uchastkalarni kiriting")
     specs = item_specs(project)
@@ -169,6 +350,7 @@ def work_order_create(*, actor, project, notes: str = "") -> WorkOrder:
     for i, ws in enumerate(stations):
         op = Operation.objects.create(work_order=wo, workstation=ws, sequence=i, qty_planned=qty)
         OperationItem.objects.bulk_create(OperationItem(operation=op, item=it) for it in items)
+        QualityCheck.objects.bulk_create(_copy(t, op) for t in ws.check_templates.all())
     event(project, f"Naryad {wo.code} ochildi: {qty} dona, {len(stations)} bosqich", actor=actor)
     _publish(work_order_id=wo.pk)
     return wo
@@ -238,6 +420,9 @@ def _counts(op: Operation, qty_done: int, qty_scrap: int) -> None:
         raise ValidationFailed("Son manfiy bo'lmaydi", field="qty_done")
     if qty_done + qty_scrap > op.qty_left:
         raise ValidationFailed(f"Ko'pi bilan {op.qty_left} dona qoldi", field="qty_done")
+    arrived = gate(op, prev_in_line(op)).arrived  # `after_previous`: no more than handed over (design D1)
+    if arrived is not None and qty_done + qty_scrap > arrived:
+        raise ValidationFailed(f"Oldingi bosqichdan {arrived} dona keldi", field="qty_done")
 
 
 Split = list[tuple[OperationItem, int, int]]
@@ -323,6 +508,9 @@ def operation_start(op: Operation, *, actor) -> Operation:
         raise Conflict("Naryad yopilgan")
     if op.status == OperationStatus.DONE or op.qty_left == 0:
         raise Conflict("Bu bosqichda qolgan ish yo'q")
+    g = gate(op, prev_in_line(op))
+    if not g.ready:
+        raise Conflict(g.waiting)
     busy = (
         TimeLog.objects.filter(employee=emp, ended_at__isnull=True)
         .select_related("operation__work_order", "operation__workstation")
@@ -362,6 +550,8 @@ def operation_pause(
     log = _own_log(op, emp)
     split, qty_done, qty_scrap = _split(op, qty_done, qty_scrap, items)
     _counts(op, qty_done, qty_scrap)
+    if qty_done + qty_scrap == op.qty_left:  # this pause completes the bosqich: it is a finish
+        _require_checks(op)
     now = timezone.now()
     _close(
         op, log, now, qty_done=qty_done, qty_scrap=qty_scrap, reason=reason, note=note, items=_apply(split)
@@ -396,6 +586,7 @@ def operation_finish(
     rest = op.qty_left - qty_done - qty_scrap
     if rest > 0:
         raise Conflict(f"Hali {rest} dona qoldi — qisman bo'lsa «To'xtatish»")
+    _require_checks(op)
     now = timezone.now()
     _close(op, log, now, qty_done=qty_done, qty_scrap=qty_scrap, note=note, items=_apply(split))
     op.qty_done += qty_done

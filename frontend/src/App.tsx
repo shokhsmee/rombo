@@ -79,6 +79,8 @@ const CutPlanPage = lazy(() => import("@/modules/konstruktor/CutPlanPage").then(
 const GuidePage = lazy(() => import("@/modules/guide/GuidePage").then((m) => ({ default: m.GuidePage })));
 const SettingsHomePage = lazy(() => import("@/modules/settings/SettingsHomePage").then((m) => ({ default: m.SettingsHomePage })));
 const ProfileSystemsListPage = lazy(() => import("@/modules/konstruktor/ProfileSystemsListPage").then((m) => ({ default: m.ProfileSystemsListPage })));
+const WorkstationsListPage = lazy(() => import("@/modules/production/WorkstationsListPage").then((m) => ({ default: m.WorkstationsListPage })));
+const WorkstationFormPage = lazy(() => import("@/modules/production/WorkstationFormPage").then((m) => ({ default: m.WorkstationFormPage })));
 const ProfileSystemFormPage = lazy(() => import("@/modules/konstruktor/ProfileSystemFormPage").then((m) => ({ default: m.ProfileSystemFormPage })));
 const McpPage = lazy(() => import("@/modules/mcp/McpPage").then((m) => ({ default: m.McpPage })));
 const SpecsPage = lazy(() => import("@/modules/specs/SpecsPage").then((m) => ({ default: m.SpecsPage })));
@@ -175,6 +177,8 @@ export function App() {
         <Route path="guide" element={<Later><GuidePage /></Later>} />
         <Route path="settings/profile-systems" element={<RequirePage page="profile_systems"><Later><ProfileSystemsListPage /></Later></RequirePage>} />
         <Route path="settings/profile-systems/:id" element={<RequirePage page="profile_systems"><Later><ProfileSystemFormPage /></Later></RequirePage>} />
+        <Route path="settings/workstations" element={<RequirePage page="shop_floor"><Later><WorkstationsListPage /></Later></RequirePage>} />
+        <Route path="settings/workstations/:id" element={<RequirePage page="shop_floor"><Later><WorkstationFormPage /></Later></RequirePage>} />
         <Route path="settings/company" element={<RequirePage page="company"><CompanyPage /></RequirePage>} />
         <Route path="settings/approval-steps" element={<RequirePage page="approval_steps"><Later><ApprovalStepsPage /></Later></RequirePage>} />
         <Route path="system/claude" element={<RequirePage page="mcp"><Later><McpPage /></Later></RequirePage>} />

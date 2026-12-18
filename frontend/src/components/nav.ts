@@ -31,6 +31,7 @@ import {
   Presentation,
   Recycle,
   Receipt,
+  Route,
   Send,
   ShieldCheck,
   ShoppingCart,
@@ -145,6 +146,13 @@ export const SETTINGS_NAV: NavGroup[] = [
       { page: "profile_systems", label: "Profil tizimlari", to: "/settings/profile-systems", icon: Frame, about: "Konstruktor seriyalari va sex qoidalari" },
       { page: "company", label: "Kompaniya", to: "/settings/company", icon: Building, about: "Rekvizitlar, bank, shartnoma shartlari" },
       { page: "approval_steps", label: "Tasdiqlash bosqichlari", to: "/settings/approval-steps", icon: ListOrdered, about: "Xarid so'rovi qaysi rollar orqali tasdiqlanadi" },
+    ],
+  },
+  {
+    title: "Ishlab chiqarish",
+    icon: Factory,
+    items: [
+      { page: "shop_floor", label: "Bosqichlar (Uchastkalar)", to: "/settings/workstations", icon: Route, about: "Liniya tartibi, qachon boshlanadi, Sifat nazorati" },
     ],
   },
   {

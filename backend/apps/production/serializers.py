@@ -1,19 +1,87 @@
 from rest_framework import serializers
 
-from apps.production.models import Operation, PauseReason, WorkOrder, Workstation, WorkstationFile
+from apps.production.models import (
+    CheckKind,
+    CheckResult,
+    Operation,
+    PauseReason,
+    QualityCheckTemplate,
+    WorkOrder,
+    Workstation,
+    WorkstationFile,
+)
 from apps.projects.models import Project
 
-
-class WorkstationSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Workstation
-        fields = ["id", "name", "sort_order", "is_active", "instructions"]
+NUM = dict(max_digits=12, decimal_places=3, required=False, allow_null=True, default=None)
 
 
 class WorkstationFileSerializer(serializers.ModelSerializer):
     class Meta:
         model = WorkstationFile
         fields = ["id", "name", "size", "created_at"]
+
+
+class CheckTemplateSerializer(serializers.ModelSerializer):
+    """One line of the Uchastka's checklist (add-shop-floor-stages D3); `id` matches an existing row."""
+
+    id = serializers.IntegerField(required=False)
+    kind = serializers.ChoiceField(choices=CheckKind.choices, default=CheckKind.CHECK)
+    unit = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    min_value = serializers.DecimalField(**NUM)
+    max_value = serializers.DecimalField(**NUM)
+    required = serializers.BooleanField(default=True)
+
+    class Meta:
+        model = QualityCheckTemplate
+        fields = ["id", "title", "kind", "unit", "min_value", "max_value", "required"]
+
+
+class WorkstationSerializer(serializers.ModelSerializer):
+    """The Uchastka with its checklist (written with it) and its files (read only; uploaded on `files/`)."""
+
+    checks = CheckTemplateSerializer(many=True, required=False, source="check_templates")
+    files = WorkstationFileSerializer(many=True, read_only=True)
+    start_rule_label = serializers.CharField(source="get_start_rule_display", read_only=True)
+
+    class Meta:
+        model = Workstation
+        fields = [
+            "id",
+            "name",
+            "sort_order",
+            "is_active",
+            "start_rule",
+            "start_rule_label",
+            "instructions",
+            "checks",
+            "files",
+        ]
+
+    def validate(self, attrs):
+        if "check_templates" in attrs:  # the service takes `checks`
+            attrs["checks"] = attrs.pop("check_templates")
+        return attrs
+
+
+class ReorderSerializer(serializers.Serializer):
+    ids = serializers.ListField(child=serializers.IntegerField(), allow_empty=False)
+
+
+class CheckRecordSerializer(serializers.Serializer):
+    result = serializers.ChoiceField(
+        choices=CheckResult.choices, required=False, allow_blank=True, default=None
+    )
+    value = serializers.DecimalField(**NUM)
+    note = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
+
+
+class CheckAddSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=200)
+    kind = serializers.ChoiceField(choices=CheckKind.choices, default=CheckKind.CHECK)
+    unit = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    min_value = serializers.DecimalField(**NUM)
+    max_value = serializers.DecimalField(**NUM)
+    required = serializers.BooleanField(default=True)
 
 
 class UploadSerializer(serializers.Serializer):

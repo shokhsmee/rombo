@@ -566,3 +566,242 @@ def test_backfill_migration_gives_old_naryads_items_and_time(admin, on):
     assert got == {1: (4, 0), 2: (0, 1)}
     op.refresh_from_db()
     assert op.seconds_spent == 300
+
+
+# ---------------------------------------------------------- add-shop-floor-stages: settings, rules, checks
+
+
+def _rule(name, rule):
+    Workstation.objects.filter(name=name).update(start_rule=rule)
+
+
+def _ws(name):
+    return Workstation.objects.get(name=name)
+
+
+def _second(admin, api, name="usta2"):
+    return _worker(admin, api.__class__(), name)
+
+
+def test_settings_rights_and_defaults(admin, api, on):
+    w = _worker(admin, api)
+    rows = w.get(f"{P}/workstations/").json()  # view is enough to see the line
+    assert [r["start_rule"] for r in rows] == ["free"] * 7  # the seeded ones keep today's behaviour
+    assert rows[0]["checks"] == [] and rows[0]["files"] == []
+    assert w.post(f"{P}/workstations/", {"name": "Laminatsiya"}, format="json").status_code == 403
+    assert (
+        w.patch(f"{P}/workstations/{rows[0]['id']}/", {"start_rule": "free"}, format="json").status_code
+        == 403
+    )
+    ids = [r["id"] for r in rows]
+    assert w.post(f"{P}/workstations/reorder/", {"ids": ids}, format="json").status_code == 403
+    r = admin.post(f"{P}/workstations/", {"name": "Laminatsiya"}, format="json")
+    assert r.status_code == 201, r.content
+    new = r.json()
+    assert new["start_rule"] == "after_previous" and new["sort_order"] == 80  # end of the line
+    assert w.get(f"{P}/workstations/").json()[-1]["name"] == "Laminatsiya"
+
+
+def test_reorder_applies_to_next_naryad(admin, on):
+    rows = admin.get(f"{P}/workstations/").json()
+    ids = [r["id"] for r in rows]
+    ids[0], ids[1] = ids[1], ids[0]
+    r = admin.post(f"{P}/workstations/reorder/", {"ids": ids}, format="json")
+    assert r.status_code == 200, r.content
+    assert [x["name"] for x in r.json()][:2] == ["Armirlash", "Kesish"]
+    assert _op(_naryad(_project(admin)["id"])).workstation.name == "Armirlash"
+    assert (
+        admin.post(f"{P}/workstations/reorder/", {"ids": [ids[0], 999999]}, format="json").status_code == 400
+    )
+    assert (
+        admin.post(f"{P}/workstations/reorder/", {"ids": [ids[0], ids[0]]}, format="json").status_code == 400
+    )
+
+
+def test_after_previous_waits_for_pieces(admin, api, on):
+    _rule("Armirlash", "after_previous")
+    p = _project(admin)
+    wo = _naryad(p["id"])
+    kes, arm = _op(wo), _op(wo, 1)
+    a = _worker(admin, api, "usta1")
+    b = _second(admin, api)
+    r = a.post(f"{P}/operations/{arm.pk}/start/")
+    assert r.status_code == 409 and r.json()["error"]["message"] == "Kutilmoqda: Kesish 0/5"
+    card = _card(a, arm)
+    assert card["ready"] is False and card["waiting"] == "Kutilmoqda: Kesish 0/5"
+    st = next(s for s in a.get(f"{P}/board/").json()["workstations"] if s["id"] == arm.workstation_id)
+    assert (st["queue"], st["waiting"]) == (0, 1)
+    row = next(o for o in admin.get(f"{P}/board/").json()["orders"] if o["id"] == wo.pk)
+    assert [c["blocked"] for c in row["operations"][:2]] == [False, True]
+    # Kesish hands over 2 pieces
+    assert b.post(f"{P}/operations/{kes.pk}/start/").status_code == 200
+    assert b.post(f"{P}/operations/{kes.pk}/pause/", {"qty_done": 2}, format="json").status_code == 200
+    assert _card(a, arm)["ready"] is True and _card(a, arm)["arrived"] == 2
+    assert a.post(f"{P}/operations/{arm.pk}/start/").status_code == 200
+    r = a.post(f"{P}/operations/{arm.pk}/pause/", {"qty_done": 3}, format="json")
+    assert r.status_code == 400 and r.json()["error"]["message"] == "Oldingi bosqichdan 2 dona keldi"
+    r = a.post(f"{P}/operations/{arm.pk}/finish/", {"qty_done": 5}, format="json")
+    assert r.status_code == 400
+    assert a.post(f"{P}/operations/{arm.pk}/pause/", {"qty_done": 2}, format="json").status_code == 200
+    r = a.post(f"{P}/operations/{arm.pk}/start/")  # both pieces used: waits again
+    assert r.status_code == 409 and "Kesish 2/5" in r.json()["error"]["message"]
+    # Kesish done → the gate opens for the rest
+    assert b.post(f"{P}/operations/{kes.pk}/start/").status_code == 200
+    assert b.post(f"{P}/operations/{kes.pk}/finish/", {"qty_done": 3}, format="json").status_code == 200
+    assert a.post(f"{P}/operations/{arm.pk}/start/").status_code == 200
+    r = a.post(f"{P}/operations/{arm.pk}/finish/", {"qty_done": 3}, format="json")
+    assert r.status_code == 200 and r.json()["status"] == "done"
+
+
+def test_after_previous_done_waits_for_whole_stage(admin, api, on):
+    _rule("Armirlash", "after_previous_done")
+    wo = _naryad(_project(admin)["id"])
+    kes, arm = _op(wo), _op(wo, 1)
+    a, b = _worker(admin, api), _second(admin, api)
+    b.post(f"{P}/operations/{kes.pk}/start/")
+    assert b.post(f"{P}/operations/{kes.pk}/pause/", {"qty_done": 4}, format="json").status_code == 200
+    r = a.post(f"{P}/operations/{arm.pk}/start/")
+    assert r.status_code == 409 and r.json()["error"]["message"] == "Kutilmoqda: Kesish 4/5"
+    b.post(f"{P}/operations/{kes.pk}/start/")
+    assert b.post(f"{P}/operations/{kes.pk}/finish/", {"qty_done": 1}, format="json").status_code == 200
+    assert a.post(f"{P}/operations/{arm.pk}/start/").status_code == 200
+
+
+def test_free_stage_and_inactive_previous_do_not_block(admin, api, on):
+    wo = _naryad(_project(admin)["id"])
+    a = _worker(admin, api)
+    assert a.post(f"{P}/operations/{_op(wo, 1).pk}/start/").status_code == 200  # free: at once
+    a.post(f"{P}/operations/{_op(wo, 1).pk}/pause/", {}, format="json")
+    _rule("Payvandlash", "after_previous_done")
+    pay = _op(wo, 2)
+    assert a.post(f"{P}/operations/{pay.pk}/start/").status_code == 409
+    Workstation.objects.filter(name="Armirlash").update(is_active=False)  # then Kesish is the previous one
+    r = a.post(f"{P}/operations/{pay.pk}/start/")
+    assert r.status_code == 409 and "Kesish" in r.json()["error"]["message"]
+    Workstation.objects.filter(name="Kesish").update(is_active=False)  # no active previous: never blocks
+    assert a.post(f"{P}/operations/{pay.pk}/start/").status_code == 200
+
+
+DIAGONAL = {"title": "Diagonal farqi", "kind": "measure", "unit": "mm", "min_value": "0", "max_value": "2"}
+
+
+def _checks(admin, name, rows):
+    r = admin.patch(f"{P}/workstations/{_ws(name).pk}/", {"checks": rows}, format="json")
+    assert r.status_code == 200, r.content
+    return r.json()["checks"]
+
+
+def test_checks_copied_when_naryad_opens(admin, api, on):
+    saved = _checks(
+        admin,
+        "Kesish",
+        [
+            DIAGONAL,
+            {"title": "Burchak 45°", "kind": "check", "required": False, "unit": "x", "min_value": "1"},
+        ],
+    )
+    assert [(c["title"], c["kind"], c["unit"], c["min_value"], c["required"]) for c in saved] == [
+        ("Diagonal farqi", "measure", "mm", "0.000", True),
+        ("Burchak 45°", "check", "", None, False),  # yes / no: no unit, no limits
+    ]
+    wo = _naryad(_project(admin)["id"])
+    kes = _op(wo)
+    got = [(c.title, c.kind, c.min_value, c.max_value, c.required, c.result) for c in kes.checks.all()]
+    assert got == [
+        ("Diagonal farqi", "measure", 0, 2, True, ""),
+        ("Burchak 45°", "check", None, None, False, ""),
+    ]
+    assert _op(wo, 1).checks.count() == 0
+    card = _card(_worker(admin, api), kes)
+    assert [c["title"] for c in card["checks"]] == ["Diagonal farqi", "Burchak 45°"]
+    assert card["checks"][0]["max_value"] == 2.0 and card["checks"][0]["result"] == ""
+    # editing the template keeps the order's copy; deleting it too
+    _checks(admin, "Kesish", [{"id": saved[0]["id"], **DIAGONAL, "max_value": "3"}])
+    assert [(c.title, c.max_value) for c in kes.checks.all()] == [
+        ("Diagonal farqi", 2),
+        ("Burchak 45°", None),
+    ]
+    assert _ws("Kesish").check_templates.count() == 1
+    r = admin.patch(
+        f"{P}/workstations/{_ws('Kesish').pk}/", {"checks": [{**DIAGONAL, "min_value": "5"}]}, format="json"
+    )
+    assert r.status_code == 400  # min above max
+
+
+def test_new_template_reaches_bosqichlar_not_started(admin, api, on):
+    wo = _naryad(_project(admin)["id"])
+    w = _worker(admin, api)
+    assert w.post(f"{P}/operations/{_op(wo).pk}/start/").status_code == 200
+    _checks(admin, "Kesish", [DIAGONAL])
+    _checks(admin, "Armirlash", [DIAGONAL])
+    assert _op(wo).checks.count() == 0  # already started: its checklist is what it started with
+    assert [c.title for c in _op(wo, 1).checks.all()] == ["Diagonal farqi"]
+
+
+def _record(w, op, check, **body):
+    return w.post(f"{P}/operations/{op.pk}/checks/{check.pk}/", body, format="json")
+
+
+def test_measure_fail_needs_note_and_goes_to_history(admin, api, on):
+    from apps.chatter.models import Message
+
+    _checks(admin, "Kesish", [DIAGONAL, {"title": "Rezina", "kind": "check"}])
+    kes = _op(_naryad(_project(admin)["id"]))
+    diag, rez = kes.checks.all()
+    w = _worker(admin, api)
+    r = _record(w, kes, diag, value="4")
+    assert r.status_code == 400 and r.json()["error"]["field"] == "note"
+    r = _record(w, kes, diag, value="4", note="Rom qiyshiq")
+    assert r.status_code == 200, r.content
+    assert (r.json()["result"], r.json()["value"], r.json()["checked_by"]) == ("fail", 4.0, "Usta1")
+    msg = Message.objects.filter(body__startswith="NR-00001 · Kesish: sifat").get()
+    assert msg.body == "NR-00001 · Kesish: sifat — «Diagonal farqi» 4 mm (ruxsat 0–2 mm): Rom qiyshiq"
+    assert _card(w, kes)["checks"][0]["result"] == "fail"
+    row = next(o for o in admin.get(f"{P}/board/").json()["orders"])
+    assert row["operations"][0]["checks_failed"] == 1
+    assert _record(w, kes, diag, value="1.5").json()["result"] == "pass"  # re-measured after the fix
+    assert _record(w, kes, rez).status_code == 400  # a yes / no check needs Ha or Yo'q
+    assert _record(w, kes, rez, result="fail").status_code == 400
+    assert _record(w, kes, rez, result="pass").json()["result"] == "pass"
+    assert _record(w, kes, rez, result="").json()["result"] == ""  # cleared
+
+
+def test_required_check_blocks_finish_not_pause(admin, api, on):
+    _checks(admin, "Kesish", [DIAGONAL, {"title": "Rezina", "kind": "check", "required": False}])
+    kes = _op(_naryad(_project(admin)["id"]))
+    diag = kes.checks.get(title="Diagonal farqi")
+    w = _worker(admin, api)
+    w.post(f"{P}/operations/{kes.pk}/start/")
+    assert w.post(f"{P}/operations/{kes.pk}/pause/", {"qty_done": 2}, format="json").status_code == 200
+    w.post(f"{P}/operations/{kes.pk}/start/")
+    r = w.post(f"{P}/operations/{kes.pk}/finish/", {"qty_done": 3}, format="json")
+    assert (
+        r.status_code == 409 and r.json()["error"]["message"] == "Sifat nazorati to'liq emas: Diagonal farqi"
+    )
+    r = w.post(f"{P}/operations/{kes.pk}/pause/", {"qty_done": 3}, format="json")  # completing pause = finish
+    assert r.status_code == 409
+    kes.refresh_from_db()
+    assert (kes.qty_done, kes.status) == (2, "running")
+    assert _record(w, kes, diag, value="9", note="Qayta yig'iladi").status_code == 200  # failed with a note…
+    r = w.post(f"{P}/operations/{kes.pk}/finish/", {"qty_done": 3}, format="json")
+    assert r.status_code == 200 and r.json()["status"] == "done"  # …does not block; the optional one neither
+    assert _record(w, kes, diag, value="1").status_code == 409  # bosqich done: the record is closed
+
+
+def test_one_off_check_on_one_bosqich(admin, api, on):
+    wo = _naryad(_project(admin)["id"])
+    wo2 = _naryad(_project(admin)["id"])
+    kes = _op(wo)
+    w = _worker(admin, api)
+    body = {"title": "Mijoz rangini tekshiring", "kind": "check"}
+    assert w.post(f"{P}/operations/{kes.pk}/checks/", body, format="json").status_code == 403
+    r = admin.post(f"{P}/operations/{kes.pk}/checks/", body, format="json")
+    assert r.status_code == 201 and r.json()["one_off"] is True
+    assert kes.checks.count() == 1 and _op(wo2).checks.count() == 0
+    w.post(f"{P}/operations/{kes.pk}/start/")
+    assert w.post(f"{P}/operations/{kes.pk}/finish/", {"qty_done": 5}, format="json").status_code == 409
+    c = kes.checks.get()
+    assert (
+        w.post(f"{P}/operations/{_op(wo2).pk}/checks/{c.pk}/", {"result": "pass"}, format="json").status_code
+        == 404
+    )
