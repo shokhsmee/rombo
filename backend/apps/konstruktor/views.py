@@ -4,11 +4,12 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.access.permissions import page_required
 from apps.access.registry import Action, Pages
 from apps.core.views import ServiceModelViewSet
-from apps.konstruktor import services
+from apps.konstruktor import services, variants
 from apps.konstruktor.models import Construction, OffcutStatus, ProfileSystem
 from apps.konstruktor.serializers import (
     ConstructionSerializer,
@@ -16,8 +17,10 @@ from apps.konstruktor.serializers import (
     KeepSerializer,
     OffcutSerializer,
     PreviewSerializer,
+    SystemCopySerializer,
     SystemListSerializer,
     SystemSerializer,
+    VariantSerializer,
     role_choices,
 )
 from apps.projects.models import Project
@@ -40,6 +43,7 @@ class ProfileSystemViewSet(ServiceModelViewSet):
     service_create = services.system_create
     service_update = services.system_update
     service_delete = services.system_delete
+    permission_action_map = {"copy": Action.CREATE}
 
     def get_permissions(self):
         if self.action in ("list", "retrieve"):  # the construction editor picks a system
@@ -54,6 +58,15 @@ class ProfileSystemViewSet(ServiceModelViewSet):
     @action(detail=False, methods=["get"])
     def roles(self, request):
         return Response(role_choices())
+
+    @action(detail=True, methods=["post"])
+    def copy(self, request, pk=None):
+        """The same system on another price list; what was guessed and what was not found (design C2)."""
+        s = SystemCopySerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        r = services.system_copy(self.get_object(), actor=request.user, **s.validated_data)
+        return Response({"system": SystemListSerializer(self._reload(r["system"])).data, "guessed": r["guessed"],
+                         "missing": r["missing"]}, status=201)
 
 
 class ConstructionViewSet(ServiceModelViewSet):
@@ -185,3 +198,46 @@ def offcut_reserve_view(request, pk, oid):
                      page_required(Pages.OFFCUTS, Action.UPDATE)])
 def offcut_release_view(request, pk, oid):
     return Response(_offcut_out(services.offcut_release(_project(pk), oid, actor=request.user)))
+
+
+# ------------------------------------------------------------------ variants (add-quote-sheet-lines C1)
+
+
+class VariantsView(APIView):
+    """GET: "Hozirgi" and the variants priced now. POST: add one {name?, lines: [{construction_id, system_id}]}."""
+
+    def get_permissions(self):
+        need = Action.VIEW if self.request.method == "GET" else Action.UPDATE
+        return [IsAuthenticated(), page_required(Pages.CONSTRUCTIONS, need)()]
+
+    def get(self, request, pk):
+        return Response(variants.comparison(_project(pk)))
+
+    def post(self, request, pk):
+        s = VariantSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        v = variants.variant_create(_project(pk), actor=request.user, name=s.validated_data.get("name", ""),
+                                    lines=s.validated_data.get("lines", []))
+        return Response({"id": v.pk, **variants.comparison(_project(pk))}, status=201)
+
+
+class VariantView(VariantsView):
+    http_method_names = ["patch", "delete", "options"]
+
+    def patch(self, request, pk, vid):
+        s = VariantSerializer(data=request.data, partial=True)
+        s.is_valid(raise_exception=True)
+        variants.variant_update(_project(pk), vid, actor=request.user, **s.validated_data)
+        return Response(variants.comparison(_project(pk)))
+
+    def delete(self, request, pk, vid):
+        variants.variant_delete(_project(pk), vid, actor=request.user)
+        return Response(status=204)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, page_required(Pages.CONSTRUCTIONS, Action.UPDATE),
+                     page_required(Pages.PROJECTS, Action.UPDATE)])
+def variant_choose_view(request, pk, vid):
+    r = variants.variant_choose(_project(pk), vid, actor=request.user)
+    return Response({"chosen_notes": r["notes"], "other_calcs": r["other_calcs"], **variants.comparison(_project(pk))})

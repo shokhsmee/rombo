@@ -11,7 +11,8 @@ class Currency(models.TextChoices):
 class PriceList(AuditModel):
     """Components and prices of one product series, e.g. "Rombo Termo 306J 65 seriya" (bar 6.5 m)."""
 
-    TRACK = {"name": "Nomi", "currency": "Valyuta", "bar_length_m": "Profil uzunligi", "is_active": "Faol"}
+    TRACK = {"name": "Nomi", "currency": "Valyuta", "bar_length_m": "Profil uzunligi", "is_active": "Faol",
+             "needs_check": "Tekshirilmagan"}
     CHATTER_NAME = "Narx ro'yxati"
 
     name = models.CharField("Nomi", max_length=150, unique=True)
@@ -20,6 +21,8 @@ class PriceList(AuditModel):
     bar_length_m = models.DecimalField("Profil uzunligi, m", max_digits=5, decimal_places=2, null=True, blank=True)
     currency = models.CharField(max_length=3, choices=Currency.choices, default=Currency.USD)
     is_active = models.BooleanField(default=True)
+    # loaded from the workshop's file and not checked yet (add-quote-sheet-lines C2)
+    needs_check = models.BooleanField("Sex tasdiqlamagan", default=False)
     notes = models.TextField(blank=True, default="")
 
     class Meta:

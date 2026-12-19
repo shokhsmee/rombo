@@ -20,7 +20,7 @@ def ids() -> dict:
         # a draft: materials follow the items, every button is there
         "draft": _with_specs("draft"),
         # a confirmed Loyiha: materials are frozen, it counts in MRP, the factory moves start from it
-        "open": _with_specs("confirmed", "procurement", "production", "ready"),
+        "open": _with_specs("confirmed", "procurement", "production", "ready", "part_delivered"),
     }
 
 

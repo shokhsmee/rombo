@@ -15,6 +15,7 @@ import { clientsApi, type Client } from "@/modules/clients/api";
 import { QuickCreateClient } from "@/modules/clients/QuickCreateClient";
 import { useOrdersOf } from "@/modules/kassa/api";
 import { ConstructionsPanel } from "@/modules/konstruktor/ConstructionsPanel";
+import { VariantsPanel } from "@/modules/konstruktor/VariantsPanel";
 import { MaterialsPanel } from "@/modules/mrp/MaterialsPanel";
 import { ProductionDialog, type Step } from "@/modules/mrp/ProductionDialogs";
 import { pricingApi } from "@/modules/pricing/api";
@@ -24,7 +25,7 @@ import { RefSelect } from "@/modules/references/RefSelect";
 import { projectsApi, useCalcActions, useChangeStatus, type Currency, type Project, type ProjectStatus } from "./api";
 import { Drawings } from "./Drawings";
 import { emptyRow, ItemsEditor, itemsError, type ItemRow } from "./ItemsEditor";
-import { ACTION_LABEL, PIPELINE, STATUS } from "./statuses";
+import { ACTION_LABEL, EDITABLE, OPTIONAL, PIPELINE, STATUS, trackOf } from "./statuses";
 
 type Values = {
   name: string;
@@ -70,7 +71,6 @@ const EMPTY: Values = {
   door_accessory: "", window_accessory: "", windowsill: "", glass: "", shotlandka: "",
 };
 
-const EDITABLE: ProjectStatus[] = ["draft", "confirmed"];
 const money = (v: string) => (/^\d+([.,]\d{1,2})?$/.test(v.replace(/[\s\u00a0]/g, "")) ? null : "Summa noto'g'ri");
 const apiMoney = (v: string) => String(toNum(v || "0"));
 const asLink = (loc: string) =>
@@ -160,7 +160,7 @@ export function ProjectFormPage() {
       <RecordPage chatter={p ? { model: "projects.project", id: p.id } : null}>
         <RecordNav listTo="/projects" listLabel="Loyihalar" crumb={p?.code ?? "Yangi"} navKey="projects" id={p?.id} />
 
-        <ActionBar right={p && <StatusTrack steps={PIPELINE.map((s) => [s, STATUS[s].label])} current={p.status}
+        <ActionBar right={p && <StatusTrack steps={trackOf(p.status).map((s) => [s, STATUS[s].label])} current={p.status}
           off={p.status === "cancelled" ? STATUS.cancelled.label : undefined} />}>
           {canEdit && <SaveButtons dirty={form.dirty} saving={save.isPending} isNew={isNew} onReset={form.reset} />}
           {p && !form.dirty && <StatusActions project={p} canUpdate={can.update} />}
@@ -289,6 +289,11 @@ export function ProjectFormPage() {
             {p && canConstructions.view && (
               <FieldGrid title="Chizmalar — konstruktor">
                 <div className="lg:col-span-2"><ConstructionsPanel projectId={p.id} locked={prodLocked} canEditCalc={can.update} /></div>
+              </FieldGrid>
+            )}
+            {p && canConstructions.view && !!p.constructions?.count && (
+              <FieldGrid title="Variantlar — boshqa tizimlarda narxi">
+                <div className="lg:col-span-2"><VariantsPanel projectId={p.id} canChoose={can.update} /></div>
               </FieldGrid>
             )}
 
@@ -447,10 +452,12 @@ function StatusActions({ project, canUpdate }: { project: Project; canUpdate: bo
 
   if (!canUpdate || project.allowed_statuses.length === 0) return null;
 
-  // the forward move is the primary button; going back and cancelling sit in "Boshqa"
-  const forward: ProjectStatus[] = project.allowed_statuses.filter((s) => s !== "cancelled" && s !== "draft");
-  const others = project.allowed_statuses.filter((s) => !forward.includes(s));
-  const primary = forward[0];
+  // the forward move is the primary button, a step that may be skipped stands beside it; the rest is in "Boshqa"
+  const at = PIPELINE.indexOf(project.status);
+  const forward = PIPELINE.filter((s, i) => i > at && at >= 0 && project.allowed_statuses.includes(s));
+  const primary = forward.find((s) => !OPTIONAL.includes(s));
+  const optional = forward.find((s) => OPTIONAL.includes(s));
+  const others = project.allowed_statuses.filter((s) => s !== primary && s !== optional);
 
   const run = (status: ProjectStatus) => {
     if (status === "cancelled") return setCancelOpen(true);
@@ -460,10 +467,11 @@ function StatusActions({ project, canUpdate }: { project: Project; canUpdate: bo
   return (
     <>
       {primary && <Button busy={change.isPending} onClick={() => run(primary)}>{ACTION_LABEL[primary]}</Button>}
-      {forward.length + others.length > 1 && (
+      {optional && <Button variant="soft" busy={change.isPending} onClick={() => run(optional)}>{ACTION_LABEL[optional]}</Button>}
+      {others.length > 0 && (
         <Menu
           trigger={() => <Button variant="ghost">Boshqa <ChevronDown className="size-3.5" /></Button>}
-          items={[...forward.slice(1), ...others].map((s) => ({ label: ACTION_LABEL[s], danger: s === "cancelled", onClick: () => run(s) }))}
+          items={others.map((s) => ({ label: ACTION_LABEL[s], danger: s === "cancelled", onClick: () => run(s) }))}
         />
       )}
       <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title="Loyihani bekor qilish"

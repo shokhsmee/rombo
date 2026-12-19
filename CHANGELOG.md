@@ -3,6 +3,18 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-19
+- `add-quote-sheet-lines` Part C (design.md C1–C3): sales. **Variants** — a Loyiha's constructions priced in up to 4
+  other profile systems side by side (total, per m², difference, what was replaced or is not priced), "Tanlash" puts
+  one on the constructions and keeps the old state to take back; "Taklif" print page for the client
+  (`/konstruktor/projects/{id}/variants/`, `/print/projects/{id}/variants`). **Price lists from the workshop's
+  workbook** — Narxlar → "Jadvaldan yuklash" reads every price table of an .xls/.xlsx (`/pricing/sheet/read|load/`);
+  lists come in inactive, `needs_check`, with lines that have no price or the other currency's price off. **Copy a
+  profile system** to another price list (`/konstruktor/systems/{id}/copy/`), inactive, naming what was guessed or not
+  found. **Statuses** "O'lchov olindi", "Taklif berildi" (editable, not a sale) and "Qisman yetkazildi", all optional.
+  Also: refilling the hisob-kitob zeroes drawing lines on a list no construction uses any more (they were counted
+  twice after a system change), and the Loyiha amount converts calculations in mixed currencies. New dependency
+  `xlrd`. Migrations pricing.0003, projects.0007, konstruktor.0009. Why: the workshop's sheet compares 3–5 systems
+  for one client, and the user asked for Part C.
 - `add-quote-sheet-lines` Part B (design.md D1–D6): the old program's shapes and the quote sheet's lines for them.
   **Arch** `arch: {h}` — the frame top is a circular segment (100 mm … half the width); top frame piece = outer arc
   + weld, sides = straight part, beads under it bent, vertical imposts to the curve, cells under it priced by their

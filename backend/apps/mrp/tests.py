@@ -179,6 +179,16 @@ def test_freeze_on_confirm_and_new_version(admin):
     assert D(_materials(admin, p)["Ruchka"]["need"]) == D("4")  # the confirmed Loyiha keeps its list
 
 
+def test_freeze_when_confirmed_from_an_offer(admin):
+    window, *_ = _window(admin)
+    p = _project(admin)
+    _spec(admin, p, window)
+    _status(admin, p, "offered")
+    assert not ProjectMaterial.objects.filter(project_id=p["id"]).exists()
+    _status(admin, p, "confirmed")
+    assert ProjectMaterial.objects.filter(project_id=p["id"]).count() == 2
+
+
 def test_documents_from_materials(admin):
     window, profil, ruchka, _ = _window(admin)
     p = _project(admin, status="confirmed")

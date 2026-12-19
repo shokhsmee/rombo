@@ -18,7 +18,7 @@ def test_project_created_as_draft_with_history(admin):
     assert p["code"].startswith("LY-")
     assert p["client"]["name"] == "Ali Valiyev"
     assert [m["body"] for m in _history(admin, p["id"])] == ["Loyiha yaratildi"]
-    assert set(p["allowed_statuses"]) == {"confirmed", "cancelled"}
+    assert set(p["allowed_statuses"]) == {"measured", "offered", "confirmed", "cancelled"}
 
 
 def test_status_workflow_and_header_lock(admin):
@@ -36,6 +36,36 @@ def test_status_workflow_and_header_lock(admin):
 
     locked = admin.patch(f"{API}/projects/{pid}/", {"name": "Boshqa nom"}, format="json")
     assert locked.status_code == 409
+
+
+def _move(admin, pid, *statuses):
+    for s in statuses:
+        r = admin.post(f"{API}/projects/{pid}/status/", {"status": s}, format="json")
+        assert r.status_code == 200, (s, r.content)
+    return r.json()
+
+
+def test_sales_stages_before_confirming(admin):
+    """add-quote-sheet-lines C3: measured and offered are optional, keep the Loyiha editable and can be undone."""
+    pid = _project(admin)["id"]
+    p = _move(admin, pid, "measured")
+    assert set(p["allowed_statuses"]) == {"offered", "confirmed", "draft", "cancelled"}
+    p = _move(admin, pid, "offered")
+    assert set(p["allowed_statuses"]) == {"confirmed", "measured", "draft", "cancelled"}
+    assert admin.patch(f"{API}/projects/{pid}/", {"name": "Yangi nom"}, format="json").status_code == 200
+    assert admin.delete(f"{API}/projects/{pid}/").status_code == 409  # only a draft is deleted
+    _move(admin, pid, "measured", "draft", "offered", "confirmed", "production", "ready")
+    back = admin.post(f"{API}/projects/{pid}/status/", {"status": "offered"}, format="json")
+    assert back.status_code == 400
+
+
+def test_part_delivered_is_optional(admin):
+    a, b = _project(admin)["id"], _project(admin, name="Ikkinchi")["id"]
+    _move(admin, a, "confirmed", "production", "ready", "delivered", "closed")
+    p = _move(admin, b, "confirmed", "production", "ready", "part_delivered")
+    assert p["allowed_statuses"] == ["delivered"]
+    assert admin.patch(f"{API}/projects/{b}/", {"name": "x nomi"}, format="json").status_code == 409  # still locked
+    _move(admin, b, "delivered")
 
 
 def test_cancel_requires_reason_and_logs_it_once(admin):

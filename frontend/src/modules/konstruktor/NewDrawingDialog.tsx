@@ -10,10 +10,9 @@ import { apiError } from "@/lib/api";
 import { notifyError, notifyOk } from "@/lib/notify";
 import { clientsApi } from "@/modules/clients/api";
 import { projectsApi } from "@/modules/projects/api";
+import { EDITABLE } from "@/modules/projects/statuses";
 
 type Mode = "existing" | "new";
-/** Statuses in which a Loyiha's constructions may still change (backend EDITABLE_STATUSES). */
-const EDITABLE = ["draft", "confirmed"];
 
 export function NewDrawingDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();

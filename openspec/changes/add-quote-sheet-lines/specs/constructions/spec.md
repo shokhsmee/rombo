@@ -86,3 +86,73 @@ the price summary SHALL list the metres under the unmapped lines, as it does for
 - WHEN an arched construction is priced on a system without an `arch` row
 - THEN "Arka: egilgan profil va shtapik, metr" appears under the unmapped lines with its metres
 
+
+### Requirement: Variants of a Loyiha
+A Loyiha SHALL hold up to 4 variants: a name and, per construction, another active profile system. A construction a
+variant does not name keeps its own system. `GET /konstruktor/projects/{id}/variants/` SHALL price the present state
+("Hozirgi") and every variant now — cut and priced like the project summary, nothing saved on the constructions —
+with total, price per m² and the difference, in the Loyiha's currency at its USD rate; without a needed rate the sums
+stay per currency. Glass and sill SHALL be found on the other list by name; a replaced glass, a dropped sill, an
+unmapped line, a zero price and an unconfirmed system SHALL be named on the variant. What the present system prices
+and the variant's does not map SHALL be listed as unmapped. A total SHALL include the hand-typed hisob-kitob lines. A variant is added, changed,
+deleted and chosen only while the Loyiha is editable (409 after that).
+
+#### Scenario: One window in two systems
+- WHEN a Loyiha's window is in Termo 65 and a variant puts it in Plast 60
+- THEN the variant's total equals the total of the same window drawn in Plast 60, and the construction is unchanged
+
+#### Scenario: The other system cannot make it
+- WHEN a 6000 mm wide construction is compared in a system with 6 m bars
+- THEN that variant has no total, names the construction and the reason, and choosing it is refused
+
+#### Scenario: No rate
+- WHEN the variant's list is in so'm, the Loyiha is in USD and has no USD rate
+- THEN the variant shows both sums and no total
+
+### Requirement: Choosing a variant
+`POST /konstruktor/projects/{id}/variants/{vid}/choose/` SHALL put the variant's systems on the constructions, re-cut
+them, update the order lines and refill the hisob-kitob when there is one; the variant then holds the state from
+before, so choosing it again restores the same drawings. The other variants SHALL keep their systems. A glass or sill
+the user changes after choosing SHALL win over the stored one. Offcuts reserved for a profile no longer cut SHALL be
+freed. The Loyiha's amount after choosing SHALL equal the total the variant showed; without a needed USD rate 400. Needs `constructions` and `projects` update rights.
+
+#### Scenario: Taken back
+- WHEN a variant without the sill line is chosen and then taken back
+- THEN the construction has its old system, glass and sill, and the Loyiha's amount is the old one
+
+#### Scenario: Hand-typed line
+- WHEN the hisob-kitob has «Арка» 10 × 18 typed by hand and a variant is chosen
+- THEN the amount is the variant's total, which included the 180
+
+#### Scenario: Sill removed meanwhile
+- WHEN a variant is chosen, its sill is removed by hand and the old variant is taken back
+- THEN the construction has no sill
+
+#### Scenario: One bad construction
+- WHEN one of the constructions cannot be made in the variant's system
+- THEN 400 naming it, and no construction changes
+
+### Requirement: Hisob-kitob follows the drawings' lists
+"Hisob-kitobni to'ldirish" SHALL set the drawing lines of a calculation to 0 when no construction uses its price list
+any more; hand-typed lines stay, and choosing a variant SHALL name the calculations that still count them.
+
+#### Scenario: System changed
+- WHEN all constructions move from list A to list B and the hisob-kitob is refilled
+- THEN the drawing lines of the calculation on A are 0 and the amount is B's total plus A's hand-typed lines
+
+### Requirement: Copy a profile system to another price list
+`POST /konstruktor/systems/{id}/copy/ {price_list_id, name}` SHALL copy the system's numbers and map each role to the
+line of the same name on that list, else to a line of the same kind, and return `guessed` and `missing`. The copy
+SHALL be inactive and "Sex tasdiqlamagan".
+
+#### Scenario: A line the list lacks
+- WHEN the source maps «Ламбри алкафон» and the new list has no lambri
+- THEN the copy has no row for it and `missing` names it
+
+### Requirement: Offer for the client
+`/print/projects/{id}/variants` SHALL print the variants side by side. A variant without a total is not printed; one
+with an unpriced part is off until ticked. Internal remarks appear on the screen only.
+
+#### Scenario: Glass not mapped
+- WHEN a variant's glass has no price line
+- THEN it is marked "narxi to'liq emas" and is not on the paper unless ticked

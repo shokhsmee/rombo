@@ -84,7 +84,7 @@ export const CHAPTERS: GuideSection[] = [
     title: "Loyiha bosqichlari",
     who: "Sotuv menejeri va rahbar uchun",
     intro:
-      "Loyiha yetti bosqichdan o'tadi: Qoralama → Tasdiqlangan → Xaridda → Ishlab chiqarishda → Tayyor → Yetkazildi → Yopildi. Bosqich tugma bilan o'zgaradi; har bir o'zgarish tarixga yoziladi.",
+      "Loyihaning asosiy bosqichlari: Qoralama → Tasdiqlangan → Xaridda → Ishlab chiqarishda → Tayyor → Yetkazildi → Yopildi. Kerak bo'lsa, oralarida «O'lchov olindi», «Taklif berildi» va «Qisman yetkazildi» ham bor — ularni tashlab o'tsa bo'ladi. Bosqich tugma bilan o'zgaradi; har bir o'zgarish tarixga yoziladi.",
     to: "/projects",
     blocks: [
       {
@@ -117,11 +117,12 @@ export const CHAPTERS: GuideSection[] = [
           ],
         },
         steps: [
-          "Qoralama → «Tasdiqlash»: mijoz rozi bo'ldi, shartnoma tuzildi.",
+          "Ixtiyoriy: «O'lchov olindi» — usta o'lchab keldi; «Taklif berildi» — mijozga narx aytildi, javob kutilyapti. Bu bosqichlarda hamma narsa tahrirlanadi va loyiha hali savdo hisoblanmaydi.",
+          "Qoralama, O'lchov yoki Taklifdan → «Tasdiqlash»: mijoz rozi bo'ldi, shartnoma tuzildi.",
           "Tasdiqlangan → «Xaridga o'tkazish»: material sotib olish kerak. Ta'minot loyihaning materiallari bo'yicha buyurtma yuborganda tizim o'zi ham shu bosqichga o'tkazadi.",
           "Xaridda → «Ishlab chiqarishga»: material keldi, sex ishni boshladi. Material omborda bo'lsa, Tasdiqlangandan to'g'ridan-to'g'ri ham o'tkazish mumkin.",
           "Ishlab chiqarishda → «Tayyor»: mahsulot tayyor (sexdan omborga qabul qilish — «Ishlab chiqarish» bobida).",
-          "Tayyor → «Yetkazildi»: mijozga topshirildi.",
+          "Tayyor → «Yetkazildi»: mijozga topshirildi. Bir qismi ketgan bo'lsa — avval «Qisman yetkazildi», qolgani borgach «Yetkazildi».",
           "Yetkazildi → «Yopish»: hisob-kitob tugadi. Yopilgan loyihani boshqa o'zgartirib bo'lmaydi.",
         ],
         tip: "Bosqichdan sakrab o'tib bo'lmaydi (masalan, Qoralamadan to'g'ri «Tayyor» ga). Faqat ruxsat etilgan qadamlar tugma bo'lib chiqadi.",

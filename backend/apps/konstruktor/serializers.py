@@ -142,6 +142,21 @@ class OffcutSerializer(serializers.ModelSerializer):
         return self._project(obj.reserved_for)
 
 
+class SystemCopySerializer(serializers.Serializer):
+    price_list_id = serializers.PrimaryKeyRelatedField(source="price_list", queryset=PriceList.objects.all())
+    name = serializers.CharField(min_length=2, max_length=150)
+
+
+class VariantLineSerializer(serializers.Serializer):
+    construction_id = serializers.PrimaryKeyRelatedField(source="construction", queryset=Construction.objects.all())
+    system_id = serializers.PrimaryKeyRelatedField(source="system", queryset=ProfileSystem.objects.all())
+
+
+class VariantSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    lines = VariantLineSerializer(many=True, required=False, max_length=500)
+
+
 class KeepRowSerializer(serializers.Serializer):
     item = serializers.IntegerField()
     length_mm = serializers.IntegerField(min_value=1)

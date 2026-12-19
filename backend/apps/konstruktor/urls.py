@@ -5,12 +5,15 @@ from apps.konstruktor.views import (
     ConstructionViewSet,
     OffcutViewSet,
     ProfileSystemViewSet,
+    VariantsView,
+    VariantView,
     fill_calc_view,
     offcut_release_view,
     offcut_reserve_view,
     offcuts_keep_view,
     project_drawing_view,
     project_summary_view,
+    variant_choose_view,
 )
 
 router = SimpleRouter()
@@ -27,5 +30,8 @@ urlpatterns = [
          name="konstruktor-offcut-reserve"),
     path("projects/<int:pk>/offcuts/<int:oid>/release/", offcut_release_view,
          name="konstruktor-offcut-release"),
+    path("projects/<int:pk>/variants/", VariantsView.as_view(), name="konstruktor-variants"),
+    path("projects/<int:pk>/variants/<int:vid>/", VariantView.as_view(), name="konstruktor-variant"),
+    path("projects/<int:pk>/variants/<int:vid>/choose/", variant_choose_view, name="konstruktor-variant-choose"),
     *router.urls,
 ]

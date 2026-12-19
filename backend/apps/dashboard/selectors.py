@@ -142,15 +142,15 @@ def _usd_rate() -> Decimal:
 
 
 def sales(months: list[dt.date], today: dt.date) -> dict:
-    from apps.projects.models import Project
+    from apps.projects.models import OPEN_STATUSES, PRESALE_STATUSES, Project
     from apps.projects.models import ProjectStatus as PS
 
-    active = [PS.CONFIRMED, PS.PROCUREMENT, PS.PRODUCTION, PS.READY]
+    active = [s for s in PS.values if s in OPEN_STATUSES]
     month_start = today.replace(day=1)
     live = list(Project.objects.filter(status__in=active))
     pipeline = sum((_project_uzs(p) for p in live), ZERO)
     overdue = Project.objects.filter(status__in=active, deadline__lt=today).count()
-    signed = Project.objects.exclude(status__in=[PS.DRAFT, PS.CANCELLED]).exclude(sale_date__isnull=True)
+    signed = Project.objects.exclude(status__in=[*PRESALE_STATUSES, PS.CANCELLED]).exclude(sale_date__isnull=True)
     window = list(
         signed.filter(sale_date__gte=months[0]).only(
             "sale_date", "amount", "service_amount", "currency", "usd_rate"
@@ -164,7 +164,7 @@ def sales(months: list[dt.date], today: dt.date) -> dict:
     this = by_month.get(_key(month_start), {"amount": ZERO, "count": 0})
     statuses = {r["status"]: r["n"] for r in Project.objects.values("status").annotate(n=Count("id"))}
     clients: dict[int, dict] = {}
-    for p in Project.objects.exclude(status=PS.CANCELLED).select_related("client"):
+    for p in Project.objects.exclude(status__in=[*PRESALE_STATUSES, PS.CANCELLED]).select_related("client"):
         c = clients.setdefault(
             p.client_id, {"id": p.client_id, "name": p.client.name, "amount": ZERO, "count": 0}
         )
@@ -177,7 +177,7 @@ def sales(months: list[dt.date], today: dt.date) -> dict:
             "pipeline",
             "Jarayondagi buyurtmalar",
             pipeline,
-            link="/projects?status=confirmed&status=procurement&status=production&status=ready",
+            link="/projects?" + "&".join(f"status={s}" for s in active),
             hint=f"{len(live)} ta loyiha",
         ),
         kpi(

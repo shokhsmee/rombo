@@ -229,6 +229,32 @@ export const CHAPTERS: GuideSection[] = [
         ],
       },
       {
+        h: "Variantlar: boshqa tizimda qancha turadi",
+        text: "Mijoz «plastik qancha, termo qancha?» deb so'rasa — qayta chizish shart emas. Loyiha kartasida «Variantlar» → «Variant qo'shish»: boshqa profil tizimini tanlang, narxlar yonma-yon chiqadi. 4 tagacha variant.",
+        steps: [
+          "«Hamma konstruksiya uchun tizim» ni tanlang yoki har biriga alohida (masalan derazalar plastik, eshik termo). «Hisoblash».",
+          "Har ustunda: jami, 1 m² narxi va hozirgidan farqi. «Tarkibi» — qaysi qator qancha.",
+          "«Taklif (mijozga)» — variantlar bir varaqda, chop etish yoki PDF. Qaysilari chiqishini yuqorida belgilang.",
+          "Mijoz tanladi — «Tanlash»: konstruksiyalar shu tizimga o'tadi, hisob-kitob qayta to'ladi. Oldingi holat variant bo'lib qoladi, istalgan payt qaytarsa bo'ladi.",
+        ],
+        points: [
+          "Oyna va podokonnik yangi ro'yxatdan nomi bo'yicha topiladi. Topilmasa — variantda sariq bilan yoziladi.",
+          "«Narxi to'liq emas» — biror detal narx ro'yxatiga bog'lanmagan, summa haqiqatdan kam. Bunday variant taklif varag'iga o'zi chiqmaydi.",
+          "Ro'yxatlar har xil valyutada bo'lsa, loyihaga USD kursini yozing — shunda bitta summa chiqadi.",
+          "Faqat faol tizimlar tanlanadi. «Xaridda» bosqichidan boshlab variantni o'zgartirib bo'lmaydi.",
+        ],
+      },
+      {
+        h: "Yangi profil tizimi qo'shish",
+        text: "Tizimni noldan yozish shart emas: tayyorini boshqa narx ro'yxatiga nusxalang. Sozlamalar → Profil tizimlari → tizim → «Boshqa narx ro'yxatiga nusxa».",
+        steps: [
+          "Narx ro'yxati bo'lmasa, avval yuklang: Sozlamalar → Narxlar → «Jadvaldan yuklash».",
+          "Ro'yxatni va nomini tanlang. Profil va furnitura nomi yoki turi bo'yicha o'zi bog'lanadi; taxminlari va topilmaganlari ko'rsatiladi.",
+          "Yangi tizimni oching: rom, impost, tabaqa enlari, xlist uzunligi va oyna ayirmalari eski tizimniki — sex bergan sonlarni yozing.",
+          "Tekshirib bo'lgach «Faol» ni yoqing va «Sex hali tasdiqlamagan» ni o'chiring.",
+        ],
+      },
+      {
         h: "Profil tizimi (sozlamalar)",
         text: "Konstruktor qanday hisoblashi profil tizimida yoziladi: profil enlari, zaxiralar, oyna ayirmalari va narx ro'yxatiga bog'lanish. Buni rahbar yoki texnolog bir marta sozlaydi: Sozlamalar → Profil tizimlari.",
         shot: {

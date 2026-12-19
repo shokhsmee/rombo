@@ -164,6 +164,19 @@ export const CHAPTERS: GuideSection[] = [
         },
       },
       {
+        h: "Jadvaldan yuklash",
+        text: "Sexning Excel jadvalidagi (.xls, .xlsx) narxlarni qo'lda ko'chirmang: «Jadvaldan yuklash» → fayl. Ichidagi har bir narx jadvali nomi, sanasi va valyutasi bilan chiqadi.",
+        steps: [
+          "Keraklilarini belgilang. Qatorlar sonini bossangiz, ichi ochiladi.",
+          "Nomini va valyutasini tekshiring, kerak bo'lsa o'zgartiring. «Yuklash».",
+          "Ro'yxatni oching, narxlarni sex bilan tekshiring, «Faol» ni yoqing va «Sex hali tasdiqlamagan» ni o'chiring.",
+        ],
+        points: [
+          "Yuklangan ro'yxat nofaol turadi — tekshirilmaguncha hisob-kitobga tushmaydi.",
+          "Narxi yo'q yoki boshqa valyutadaga o'xshagan qatorlar nofaol yuklanadi; ro'yxati «Izoh» da yoziladi.",
+        ],
+      },
+      {
         h: "Narx ro'yxatini tahrirlash",
         shot: {
           img: "pricelist",

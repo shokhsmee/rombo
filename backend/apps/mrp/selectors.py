@@ -14,7 +14,7 @@ from apps.mrp.models import Basis, Bom, ItemSpec, ProjectMaterial
 
 ZERO = Decimal("0")
 Q3 = Decimal("0.001")
-OPEN_PROJECT = ("confirmed", "procurement", "production", "ready")
+OPEN_PROJECT = ("confirmed", "procurement", "production", "ready", "part_delivered")  # projects.OPEN_STATUSES
 
 
 def q3(v) -> Decimal:

@@ -24,10 +24,12 @@ from apps.konstruktor.models import (
     OffcutStatus,
     ProfileSystem,
     ProfileSystemItem,
+    ProjectVariantLine,
     Role,
     role_unit,
 )
 from apps.pricing.models import PriceListItem
+from apps.pricing.names import is_metre, match_line, similar_line
 from apps.projects import services as project_services
 from apps.projects.models import EDITABLE_STATUSES, Project, ProjectStatus, round_sum
 
@@ -36,12 +38,6 @@ PARAM_FIELDS = ("frame_width", "mullion_width", "sash_width", "weld_allowance", 
                 "sash_overlap", "glass_deduction_fixed", "glass_deduction_sash", "bead_allowance",
                 "slide_overlap", "shtulp_gap", "shtulp_deduction", "sash_min_width", "sash_max_width",
                 "sash_min_height", "sash_max_height", "reinforcement_deduction", "sill_overhang")
-METRE_UNITS = {"м", "m", "метр", "metr", "пм", "п.м", "п/м", "pm"}
-
-
-def is_metre(unit: str) -> bool:
-    """A sill line sold by the metre ("м", "п.м") rather than as a piece ("шт")."""
-    return unit.strip().lower().rstrip(".") in METRE_UNITS
 
 
 # ------------------------------------------------------------------ profile systems
@@ -132,6 +128,46 @@ def system_update(system: ProfileSystem, *, actor, items: list[dict] | None = No
     return system
 
 
+@transaction.atomic
+def system_copy(source: ProfileSystem, *, actor, price_list, name: str) -> dict:
+    """The system's numbers on another price list (add-quote-sheet-lines C2): each mapped line goes to the line of
+    the same name there, else to one of the same kind. Returns {system, guessed: [...], missing: [...]}. The copy is
+    inactive and unconfirmed: its widths are still the source profile's."""
+    if price_list.pk == source.price_list_id:
+        raise ValidationFailed("Boshqa narx ro'yxatini tanlang", field="price_list")
+    lines = [it for it in price_list.items.all() if it.is_active]
+    rows, guessed, missing, used = [], [], [], set()
+    for m in source.items.select_related("price_list_item"):
+        old, label = m.price_list_item, Role(m.role).label
+        new = match_line(old, lines)
+        if new is None and (new := similar_line(old, lines)) is not None:
+            guessed.append({"role": label, "from": old.name, "to": new.name})
+        if new is None or (m.role, new.pk) in used:
+            missing.append({"role": label, "from": old.name})
+            continue
+        used.add((m.role, new.pk))
+        rows.append({"role": m.role, "price_list_item": new, "factor": m.factor, "round_up": m.round_up})
+    fields = {f: getattr(source, f) for f in (*PARAM_FIELDS, "kerf_mm", "trim_mm", "junk_pct", "offcuts_enabled",
+                                              "offcut_min_mm", "bar_length_mm")}
+    if missing:
+        fields["notes"] = "\n".join([
+            f"«{source.name}» dan nusxa: o'lchamlar shu profilniki emas — sex tasdiqlagach faol qiling.",
+            "Bog'lanmagan: " + "; ".join(f"{m['role']} — {m['from']}" for m in missing)])
+    if price_list.bar_length_m:
+        fields["bar_length_mm"] = price_list.bar_length_m * 1000
+    else:
+        guessed.append({"role": "Ro'yxatda yozilmagan", "from": "Xlist uzunligi", "to": f"{source.bar_length_mm / 1000:g} m"})
+    glass = match_line(source.default_glass, lines) if source.default_glass else None
+    if glass is None:
+        missing.append({"role": "Asosiy oyna", "from": source.default_glass.name if source.default_glass else "—"})
+    system = system_create(actor=actor, items=rows, name=name.strip(), price_list=price_list, default_glass=glass,
+                           product_type=price_list.product_type or source.product_type, needs_check=True, is_active=False,
+                           **{"notes": f"«{source.name}» dan nusxa: o'lchamlar shu profilniki emas — sex tasdiqlagach "
+                                       "faol qiling.", **fields})
+    event(system, f"«{source.name}» dan nusxa olindi: {len(rows)} ta bog'lanish, {len(missing)} tasi topilmadi", actor=actor)
+    return {"system": system, "guessed": guessed, "missing": missing}
+
+
 def system_delete(system: ProfileSystem, *, actor) -> None:
     if system.constructions.filter(deleted_at__isnull=True).exists():
         raise Conflict("Tizim konstruksiyalarda ishlatilgan — o'chirish o'rniga nofaol qiling")
@@ -170,6 +206,22 @@ def _q(v) -> Decimal:
     return Decimal(str(v))
 
 
+def _amounts(res: dict) -> dict:
+    """{role: quantity per construction} of an engine result, for the roles priced by quantity × factor."""
+    return {**res["counts"], **res["lengths_m"], "sash_count": res["counts"]["sash"],
+            "mullion_count": res["counts"]["mullion"], "shtulp_count": res["counts"].get("shtulp", 0)}
+
+
+def unmapped_there(res: dict, source: ProfileSystem, target: ProfileSystem, count: int) -> list[dict]:
+    """What `source` prices for this result and `target` has no row for (hardware, seals, services): without it the
+    target's sum is too low. Profiles, glass, net, arch and grid are reported by price_lines itself."""
+    have, amounts = {m.role for m in target.items.all()}, _amounts(res)
+    asked = {m.role for m in source.items.all()} - have - set(BAR_ROLES) - {
+        Role.NET, Role.ARCH, Role.GRID_WIDE, Role.GRID_NARROW}
+    return [{"label": f"{Role(r).label} ({target.name})", "qty": str((_q(amounts[r]) * count).quantize(Decimal("0.01"))),
+             "unit": "dona" if role_unit(r) == "pcs" else role_unit(r)} for r in sorted(asked) if amounts.get(r)]
+
+
 def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
     """entries = [(system, engine result, count[, code])] → what they need, priced from the systems' price lists.
 
@@ -197,8 +249,7 @@ def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
     for system, res, count, code in entries:
         count_total += count
         area += _q(res["area_m2"]) * count
-        sources = {**res["counts"], **res["lengths_m"], "sash_count": res["counts"]["sash"],
-                   "mullion_count": res["counts"]["mullion"], "shtulp_count": res["counts"].get("shtulp", 0)}
+        sources = _amounts(res)
         # profiles → pieces per mapped item
         for role in BAR_ROLES:
             role_pieces = [p for p in res["pieces"] if p["role"] == role]
@@ -364,15 +415,30 @@ def construction_create(*, actor, project, **fields) -> Construction:
     return c
 
 
+def _hand_lines(design: dict) -> tuple:
+    """The price-list lines chosen on the drawing: (sill, glasses)."""
+    glasses, stack = set(), [design.get("root") or {}]
+    while stack:
+        cell = stack.pop()
+        stack += cell.get("cells") or []
+        if cell.get("glass"):
+            glasses.add(cell["glass"])
+    return design.get("sill") or None, glasses
+
+
 @transaction.atomic
 def construction_update(c: Construction, *, actor, **fields) -> Construction:
     _check_editable(c.project)
     fields.pop("project", None)
+    before = (c.system_id, c.product_type_id, _hand_lines(c.design))
     for k, v in fields.items():
         setattr(c, k, v)
     _apply(c)
     c.stamp(actor)
     c.save()
+    if (c.system_id, c.product_type_id, _hand_lines(c.design)) != before:
+        # a glass or sill changed by hand wins over the one a variant remembers (C1); {} = "was drawn in this system"
+        ProjectVariantLine.objects.filter(construction=c, design__isnull=False).update(design={}, product_type=None)
     sync_items(c.project, actor=actor)
     return c
 
@@ -455,9 +521,10 @@ def drawing_pdf(project, *, construction_id: int | None = None, dims: str = "all
 
 
 @transaction.atomic
-def fill_calc(project, *, actor) -> list:
+def fill_calc(project, *, actor, current_prices: bool = False) -> list:
     """"Hisob-kitobga o'tkazish": one calc per price list of the constructions' systems, created when the
-    Loyiha has none for it, its quantities set from the pooled cut plan (projects.calc_fill)."""
+    Loyiha has none for it, its quantities set from the pooled cut plan (projects.calc_fill). `current_prices`: its drawing lines are
+    also priced from the list as it is now."""
     entries = project_entries(project)
     if not entries:
         raise ValidationFailed("Loyihada konstruksiya yo'q")
@@ -472,15 +539,21 @@ def fill_calc(project, *, actor) -> list:
         calc = project.calcs.filter(price_list_id=pl_id).order_by("-id").first()
         if calc is None:
             calc = project_services.calc_create(project, actor=actor, price_list=pl)
-        calcs.append(project_services.calc_fill(calc, actor=actor, quantities=by_list.get(pl_id, {})))
+        calcs.append(project_services.calc_fill(calc, actor=actor, quantities=by_list.get(pl_id, {}),
+                                                 current_prices=current_prices))
+    # drawing lines of a list no construction uses any more would be counted on top (add-quote-sheet-lines C1);
+    # a calc whose price list was deleted can't be told apart, so it is left alone
+    for calc in project.calcs.exclude(price_list_id__in=lists).filter(price_list__isnull=False):
+        if calc.lines.filter(source="chizma", qty__gt=0).exists():
+            project_services.calc_fill(calc, actor=actor, quantities={})
     return calcs
 
 
 # ------------------------------------------------------------------ profile offcuts (add-profile-offcuts)
 
 PS = ProjectStatus
-KEEP_STATUSES = {PS.PRODUCTION, PS.READY, PS.DELIVERED, PS.CLOSED}  # the cut is final (D4); reserved → used (D5)
-RESERVE_STATUSES = {PS.DRAFT, PS.CONFIRMED, PS.PROCUREMENT}  # before production
+KEEP_STATUSES = {PS.PRODUCTION, PS.READY, PS.PART_DELIVERED, PS.DELIVERED, PS.CLOSED}  # the cut is final (D4); reserved → used (D5)
+RESERVE_STATUSES = EDITABLE_STATUSES | {PS.PROCUREMENT}  # before production
 
 
 def offcut_status(o: Offcut) -> str:

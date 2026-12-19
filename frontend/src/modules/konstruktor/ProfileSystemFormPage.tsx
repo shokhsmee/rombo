@@ -1,12 +1,13 @@
 // Profil tizimi: the workshop's rules as numbers (each with a picture of what it means) and the map from
 // what the engine counts to the price-list lines the hisob-kitob uses.
-import { Plus, X } from "lucide-react";
+import { Copy, Plus, X } from "lucide-react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { useCan } from "@/auth/AuthProvider";
 import { ActionBar, DeleteButton, FieldGrid, RecordNav, RecordPage, Row, SaveButtons, Sheet, SheetTitle } from "@/components/Record";
 import { ActivePill } from "@/components/Status";
-import { Checkbox, IconButton, Input, Pill, Select, Textarea, Toggle } from "@/components/ui";
+import { Button, Checkbox, IconButton, Input, Pill, Select, Textarea, Toggle } from "@/components/ui";
 import { applyServerErrors, useServerForm } from "@/hooks/useServerForm";
 import { toNum } from "@/lib/format";
 import { notifyError, notifyOk } from "@/lib/notify";
@@ -14,6 +15,7 @@ import { pricingApi } from "@/modules/pricing/api";
 import { RefSelect } from "@/modules/references/RefSelect";
 
 import { LIMITS, PARAMS, systemsApi, useRoles, type LimitKey, type ParamKey, type ProfileSystem, type RoleUnit } from "./api";
+import { CopySystemDialog } from "./CopySystemDialog";
 
 type ItemRow = { role: string; price_list_item: number | null; factor: string; round_up: boolean };
 type Values = Record<ParamKey | LimitKey, string> & {
@@ -66,6 +68,10 @@ export function ProfileSystemFormPage() {
   const roles = useRoles().data ?? [];
   const priceLists = pricingApi.useList({ size: 100, is_active: true }).data?.items ?? [];
   const sys = detail.data;
+  // a system copied onto a list that is not active yet still shows which list it is
+  const listOptions = sys && !priceLists.some((pl) => pl.id === sys.price_list_id)
+    ? [...priceLists, { id: sys.price_list_id, name: `${sys.price_list.name} (nofaol)` }] : priceLists;
+  const [copying, setCopying] = useState(false);
   const editable = isNew ? can.create : can.update;
 
   const form = useServerForm<Values, ProfileSystem>({
@@ -111,11 +117,15 @@ export function ProfileSystemFormPage() {
   if (!isNew && !sys) return null;
 
   return (
+    <>
     <form onSubmit={submit}>
       <RecordPage chatter={sys ? { model: "konstruktor.profilesystem", id: sys.id } : null}>
         <RecordNav listTo="/settings/profile-systems" listLabel="Profil tizimlari" crumb={sys?.name ?? "Yangi"} navKey="profile_systems" id={sys?.id} />
         <ActionBar right={sys && <div className="flex gap-2">{sys.needs_check ? <Pill tone="warn">Sex tasdiqlamagan</Pill> : <Pill tone="ok">Sex tasdiqlagan</Pill>}<ActivePill active={sys.is_active} /></div>}>
           {editable && <SaveButtons dirty={form.dirty} saving={save.isPending} isNew={isNew} onReset={form.reset} />}
+          {sys && can.create && !form.dirty && (
+            <Button variant="ghost" onClick={() => setCopying(true)}><Copy className="size-4" strokeWidth={1.75} /> Boshqa narx ro'yxatiga nusxa</Button>
+          )}
           {sys && can.delete && !form.dirty && (
             <DeleteButton busy={remove.isPending} text="Tizim arxivga o'tadi. Konstruksiyalarda ishlatilgan bo'lsa, o'chirib bo'lmaydi — nofaol qiling."
               onConfirm={() => remove.mutate(sys.id, { onSuccess: () => navigate("/settings/profile-systems"), onError: notifyError })} />
@@ -129,7 +139,7 @@ export function ProfileSystemFormPage() {
               <Row label="Narx ro'yxati" required error={form.errors.price_list_id}>
                 <Select value={v.price_list_id ?? ""} onChange={(e) => form.set("price_list_id", Number(e.target.value) || null)}>
                   <option value="">—</option>
-                  {priceLists.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
+                  {listOptions.map((pl) => <option key={pl.id} value={pl.id}>{pl.name}</option>)}
                 </Select>
               </Row>
               <Row label="Buyurtma turi"><RefSelect kind="product_type" value={v.product_type_id} onChange={(x) => form.set("product_type_id", x)} /></Row>
@@ -262,6 +272,8 @@ export function ProfileSystemFormPage() {
         </Sheet>
       </RecordPage>
     </form>
+    {sys && copying && <CopySystemDialog system={sys} onClose={() => setCopying(false)} />}
+    </>
   );
 }
 
