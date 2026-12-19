@@ -158,7 +158,7 @@ def materials_freeze(project, *, actor) -> int:
 
 def on_status(project, old: str, new: str, actor) -> None:
     """projects.extensions listener: freeze on confirm, unfreeze when sent back to draft."""
-    if new == "confirmed" and old == "draft" and not selectors.frozen(project):
+    if new == "confirmed" and not selectors.frozen(project):
         materials_freeze(project, actor=actor)
     elif new == "draft" and not selectors.issued_of(project):
         ProjectMaterial.objects.filter(project=project).delete()

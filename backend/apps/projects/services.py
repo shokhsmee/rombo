@@ -200,25 +200,34 @@ def _check_calc_editable(project: Project) -> None:
         raise Conflict(f"Loyiha «{ProjectStatus(project.status).label}» bosqichida — hisob-kitob qulflangan")
 
 
+def in_project_currency(project: Project, totals: dict[str, Decimal]) -> Decimal | None:
+    """{currency: sum} as one sum in the Loyiha's currency at its usd_rate; None when a needed rate is missing."""
+    out = Decimal("0")
+    for cur, total in totals.items():
+        if cur == project.currency:
+            out += total
+        elif not total and len(totals) > 1:
+            continue  # an emptied calc in the other currency needs no rate
+        elif not project.usd_rate:
+            return None
+        elif cur == "USD":
+            out += (total * project.usd_rate).quantize(Decimal("1"))
+        else:
+            out += (total / project.usd_rate).quantize(Decimal("0.01"))
+    return out
+
+
 def recompute_amount(project: Project) -> None:
     """With calculations, the order amount is their total (converted by the USD rate when currencies differ).
     Without a rate for a cross-currency order the amount is left as is; the card shows a warning."""
     calcs = list(project.calcs.prefetch_related("lines"))
     if not calcs:
         return
-    currencies = {c.currency for c in calcs}
-    if len(currencies) != 1:
-        return
-    calc_cur = currencies.pop()
-    total = sum((c.total for c in calcs), Decimal("0"))
-    rate = project.usd_rate
-    if calc_cur == project.currency:
-        amount = total
-    elif calc_cur == "USD" and project.currency == "UZS" and rate:
-        amount = (total * rate).quantize(Decimal("1"))
-    elif calc_cur == "UZS" and project.currency == "USD" and rate:
-        amount = (total / rate).quantize(Decimal("0.01"))
-    else:
+    totals: dict[str, Decimal] = {}
+    for c in calcs:
+        totals[c.currency] = totals.get(c.currency, Decimal("0")) + c.total
+    amount = in_project_currency(project, totals)
+    if amount is None:
         return
     if amount != project.amount:
         project.amount = amount
@@ -311,10 +320,11 @@ def calc_refresh_prices(calc, *, actor):
 
 
 @transaction.atomic
-def calc_fill(calc, *, actor, quantities: dict, label: str = "chizmadan"):
+def calc_fill(calc, *, actor, quantities: dict, label: str = "chizmadan", current_prices: bool = False):
     """Set quantities by price-list item (add-window-constructor): lines of those items get the quantity and
     source "chizma"; earlier "chizma" lines no longer needed go to 0; "manual" lines are kept; an item the calc
-    has no line for gets a new line from the price list. `quantities` = {PriceListItem: Decimal}."""
+    has no line for gets a new line from the price list. `quantities` = {PriceListItem: Decimal}.
+    `current_prices`: the drawing lines also take the list's price of today (`repriced` on the result counts them)."""
     from apps.projects.models import ProjectCalcLine
 
     project = calc.project
@@ -322,7 +332,7 @@ def calc_fill(calc, *, actor, quantities: dict, label: str = "chizmadan"):
     before = calc.total
     by_item = {ln.item_id: ln for ln in calc.lines.all() if ln.item_id}
     wanted = {it.pk: (it, Decimal(q).quantize(Decimal("0.01"))) for it, q in quantities.items()}
-    changed = added = 0
+    changed = added = repriced = 0
     for item_id, (item, qty) in wanted.items():
         ln = by_item.get(item_id)
         if ln is None:
@@ -331,10 +341,13 @@ def calc_fill(calc, *, actor, quantities: dict, label: str = "chizmadan"):
             added += 1
         elif ln.source == "manual" and ln.qty and ln.qty != qty:
             continue  # sales typed this one on purpose
-        elif (ln.qty, ln.source) != (qty, "chizma"):
-            ln.qty, ln.source = qty, "chizma"
-            ln.save(update_fields=["qty", "source"])
-            changed += 1
+        else:
+            price = item.price if current_prices else ln.price
+            repriced += price != ln.price
+            if (ln.qty, ln.source, ln.price) != (qty, "chizma", price):
+                ln.qty, ln.source, ln.price = qty, "chizma", price
+                ln.save(update_fields=["qty", "source", "price"])
+                changed += 1
     for item_id, ln in by_item.items():
         if item_id not in wanted and ln.source == "chizma" and ln.qty:
             ln.qty = Decimal("0")
@@ -345,6 +358,7 @@ def calc_fill(calc, *, actor, quantities: dict, label: str = "chizmadan"):
           + (f", {added} ta qo'shildi" if added else ""), actor=actor)
     _calc_total_change(project, calc, before, actor=actor)
     recompute_amount(project)
+    calc.repriced = repriced
     return calc
 
 

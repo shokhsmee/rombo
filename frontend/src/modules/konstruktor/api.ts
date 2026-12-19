@@ -46,6 +46,20 @@ export function useRoles() {
   });
 }
 
+export type SystemCopy = {
+  system: SystemListItem; guessed: { role: string; from: string; to: string }[]; missing: { role: string; from: string }[];
+};
+
+/** The system's numbers on another price list: lines found by name, then by kind. */
+export function useCopySystem(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { price_list_id: number; name: string }) =>
+      (await api.post<SystemCopy>(`/konstruktor/systems/${id}/copy/`, body)).data,
+    onSuccess: () => qc.invalidateQueries({ queryKey: systemsApi.keys.all }),
+  });
+}
+
 // ------------------------------------------------------------------ engine output
 
 export type LambriStrips = { width: number; dir: "h" | "v"; strips: number; length: number; last: number };
@@ -157,6 +171,58 @@ export function useReserveOffcut(projectId: number) {
       (await api.post<Offcut>(`/konstruktor/projects/${projectId}/offcuts/${id}/${release ? "release" : "reserve"}/`)).data,
     onSuccess: invalidate,
   });
+}
+
+// ------------------------------------------------------------------ variants (add-quote-sheet-lines C1)
+
+/** The Loyiha's constructions in some systems, cut and priced now. `total` is null when something can't be made,
+ *  or when the lists are in two currencies and the Loyiha has no USD rate (then `totals` has each sum). */
+export type VariantColumn = {
+  id: number | null; name: string; total: string | null; per_m2: string | null; totals: Record<string, string>;
+  area_m2: string | null; diff?: string | null; systems: string[]; needs_check: string[]; notes: string[];
+  errors: { construction_id: number | null; code: string; text: string }[];
+  items: { construction_id: number; code: string; name: string; count: number; system_id: number; system: string }[];
+  lines: PriceLine[]; unmapped: { label: string; qty: string; unit: string }[];
+  /** {currency: sum} of the hand-typed hisob-kitob lines, already in the total */
+  typed: Record<string, string>;
+};
+export type Comparison = {
+  currency: "UZS" | "USD"; usd_rate: string | null; locked: boolean; max: number; current: VariantColumn; variants: VariantColumn[];
+};
+export type VariantInput = { name?: string; lines?: { construction_id: number; system_id: number }[] };
+
+// under "projects": the USD rate, the status and the hisob-kitob all change what the columns say
+const variantsKey = (projectId: number) => ["projects", "variants", projectId];
+
+export function useVariants(projectId: number) {
+  return useQuery({
+    queryKey: variantsKey(projectId),
+    queryFn: async () => (await api.get<Comparison>(`/konstruktor/projects/${projectId}/variants/`)).data,
+    enabled: !!projectId,
+  });
+}
+
+export function useVariantActions(projectId: number) {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateProject();
+  const url = `/konstruktor/projects/${projectId}/variants/`;
+  const put = (c: Comparison) => {
+    qc.setQueryData(variantsKey(projectId), c);
+    qc.invalidateQueries({ queryKey: ["chatter", "projects.project", projectId] });
+  };
+  return {
+    save: useMutation({
+      mutationFn: async ({ id, ...body }: VariantInput & { id?: number }) =>
+        (id ? await api.patch<Comparison>(`${url}${id}/`, body) : await api.post<Comparison>(url, body)).data,
+      onSuccess: put,
+    }),
+    remove: useMutation({ mutationFn: async (id: number) => api.delete(`${url}${id}/`), onSuccess: invalidate }),
+    choose: useMutation({
+      mutationFn: async (id: number) =>
+        (await api.post<Comparison & { chosen_notes: string[]; other_calcs: string[] }>(`${url}${id}/choose/`)).data,
+      onSuccess: invalidate,
+    }),
+  };
 }
 
 // ------------------------------------------------------------------ constructions

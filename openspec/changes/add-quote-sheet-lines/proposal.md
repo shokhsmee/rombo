@@ -1,4 +1,4 @@
-# Change: add-quote-sheet-lines  (status: Part A deployed 2026-12-18, Part B built — design.md)
+# Change: add-quote-sheet-lines  (status: Parts A and B deployed 2026-12-18, Part C built — design.md)
 
 Continues `adopt-profstroy-builder` / `add-window-constructor`. Source: the workshop's own quote sheets and a video of
 how they draw an order today (2026-12-18).
@@ -68,6 +68,12 @@ other systems' price lists from the xls (inactive, "Sex tasdiqlamagan" until che
 - Existing constructions: same result until their system maps the new roles and they are saved again (a system
   change never re-cuts a drawn construction, as before); Rombo Termo 65 gets «Елка+клей» →
   `corners` and «Резина A005» → `rubber_opening` only after the workshop confirms the counts.
+
+## Impact (Part C)
+- Apps: `konstruktor` (variants, system copy), `pricing` (workbook reader, `needs_check`), `projects` (statuses, mixed
+  currency amount), `dashboard`, `mrp`; frontend `konstruktor`, `pricing`, `projects`, guide.
+- Migrations pricing.0003, projects.0007, konstruktor.0009 (additive). New dependency `xlrd` (reads .xls).
+- The dashboard's "top clients" counts sales only (drafts and offers were in it before).
 
 ## Open questions for the workshop
 1. Ёлка+клей: per corner of frames and sashes only, or also per impost end?

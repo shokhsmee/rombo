@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useCan } from "@/auth/AuthProvider";
 import { ActionBar, DeleteButton, FieldGrid, RecordNav, RecordPage, Row, SaveButtons, Sheet, SheetTitle } from "@/components/Record";
 import { ActivePill } from "@/components/Status";
-import { Checkbox, IconButton, Input, Select, Textarea, Toggle } from "@/components/ui";
+import { Checkbox, IconButton, Input, Pill, Select, Textarea, Toggle } from "@/components/ui";
 import { applyServerErrors, useServerForm } from "@/hooks/useServerForm";
 import { toNum } from "@/lib/format";
 import { notifyError, notifyOk } from "@/lib/notify";
@@ -15,10 +15,10 @@ import { pricingApi, type PriceItem, type PriceList } from "./api";
 type ItemRow = PriceItem;
 type Values = {
   name: string; product_type_id: number | null; bar_length_m: string; currency: "UZS" | "USD";
-  is_active: boolean; notes: string; items: ItemRow[];
+  is_active: boolean; needs_check: boolean; notes: string; items: ItemRow[];
 };
 
-const EMPTY: Values = { name: "", product_type_id: null, bar_length_m: "6.5", currency: "USD", is_active: true, notes: "", items: [] };
+const EMPTY: Values = { name: "", product_type_id: null, bar_length_m: "6.5", currency: "USD", is_active: true, needs_check: false, notes: "", items: [] };
 const UNITS = ["шт", "компл", "м", "м2", "кг"];
 
 export function PriceListFormPage() {
@@ -37,7 +37,7 @@ export function PriceListFormPage() {
     record: pl,
     toForm: (r) => ({
       name: r.name, product_type_id: r.product_type_id, bar_length_m: r.bar_length_m ? String(Number(r.bar_length_m)) : "",
-      currency: r.currency, is_active: r.is_active, notes: r.notes,
+      currency: r.currency, is_active: r.is_active, needs_check: r.needs_check, notes: r.notes,
       items: r.items.map((i) => ({ ...i, price: String(Number(i.price)) })),
     }),
     validate: {
@@ -71,7 +71,7 @@ export function PriceListFormPage() {
     <form onSubmit={submit}>
       <RecordPage chatter={pl ? { model: "pricing.pricelist", id: pl.id } : null}>
         <RecordNav listTo="/settings/pricing" listLabel="Narxlar" crumb={pl?.name ?? "Yangi"} navKey="pricing" id={pl?.id} />
-        <ActionBar right={pl && <ActivePill active={pl.is_active} />}>
+        <ActionBar right={pl && <div className="flex gap-2">{pl.needs_check && <Pill tone="warn">Sex tasdiqlamagan</Pill>}<ActivePill active={pl.is_active} /></div>}>
           {editable && <SaveButtons dirty={form.dirty} saving={save.isPending} isNew={isNew} onReset={form.reset} />}
           {pl && can.delete && !form.dirty && (
             <DeleteButton busy={remove.isPending} text="Narx ro'yxati o'chiriladi. Mavjud hisob-kitoblar o'z narxlarini saqlab qoladi."
@@ -91,8 +91,13 @@ export function PriceListFormPage() {
                   <option value="UZS">so'm</option>
                 </Select>
               </Row>
-              <Row label="Izoh"><Textarea rows={1} {...form.text("notes")} /></Row>
-              <Row label="Holat"><div className="pt-2"><Toggle label="Faol" checked={v.is_active} onChange={(x) => form.set("is_active", x)} /></div></Row>
+              <Row label="Izoh"><Textarea rows={pl?.notes.includes("\n") ? 3 : 1} {...form.text("notes")} /></Row>
+              <Row label="Holat">
+                <div className="flex flex-wrap gap-x-6 gap-y-2 pt-2">
+                  <Toggle label="Faol" checked={v.is_active} onChange={(x) => form.set("is_active", x)} />
+                  <Toggle label="Sex hali tasdiqlamagan" checked={v.needs_check} onChange={(x) => form.set("needs_check", x)} />
+                </div>
+              </Row>
             </FieldGrid>
 
             <div className="grid gap-2">

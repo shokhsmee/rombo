@@ -109,8 +109,15 @@ def test_sales_this_month(admin):
         },
         format="json",
     ).json()
+    # an offer is not a sale yet
+    admin.post(f"{API}/projects/{p['id']}/status/", {"status": "offered"}, format="json")
+    sales = _dash(admin)["sales"]
+    assert D(_kpi(sales, "month_sales")) == 0 and D(_kpi(sales, "pipeline")) == 0
     r = admin.post(f"{API}/projects/{p['id']}/status/", {"status": "confirmed"}, format="json")
     assert r.status_code == 200, r.content
     sales = _dash(admin)["sales"]
     assert D(_kpi(sales, "month_sales")) == D("12000000") and D(_kpi(sales, "pipeline")) == D("12000000")
     assert sales["lists"]["top_clients"][0]["name"] == "Ali Valiyev"
+    for s in ("production", "ready", "part_delivered"):  # partly delivered is still an order in hand
+        admin.post(f"{API}/projects/{p['id']}/status/", {"status": s}, format="json")
+    assert D(_kpi(_dash(admin)["sales"], "pipeline")) == D("12000000")

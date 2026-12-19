@@ -25,6 +25,8 @@
 - [ ] 2.9 Workshop answers to questions 6–11 (design.md); map the roles on Rombo Termo 65 after them
 
 ## Part C — sales
-- [ ] 3.1 Variants in other systems
-- [ ] 3.2 Import the xls price lists (inactive, needs check)
-- [ ] 3.3 Statuses: measured, offer given, partly delivered
+- [x] 3.1 Variants in other systems: compare, choose, take back, offer page for the client; tests
+- [x] 3.2 Import the xls price lists (inactive, needs check); copy a profile system to another list; tests
+- [x] 3.3 Statuses: measured, offer given, partly delivered; tests
+- [x] 3.4 Guide chapters + CHANGELOG
+- [ ] 3.5 Workshop answers to questions 12–13; their real lists loaded and widths set per system

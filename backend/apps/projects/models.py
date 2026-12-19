@@ -9,10 +9,13 @@ from apps.core.models import AuditModel, SoftDeleteModel
 
 class ProjectStatus(models.TextChoices):
     DRAFT = "draft", "Qoralama"
+    MEASURED = "measured", "O'lchov olindi"
+    OFFERED = "offered", "Taklif berildi"
     CONFIRMED = "confirmed", "Tasdiqlangan"
     PROCUREMENT = "procurement", "Xaridda"
     PRODUCTION = "production", "Ishlab chiqarishda"
     READY = "ready", "Tayyor"
+    PART_DELIVERED = "part_delivered", "Qisman yetkazildi"
     DELIVERED = "delivered", "Yetkazildi"
     CLOSED = "closed", "Yopildi"
     CANCELLED = "cancelled", "Bekor qilindi"
@@ -20,13 +23,17 @@ class ProjectStatus(models.TextChoices):
 
 S = ProjectStatus
 
-# Allowed moves. Anything else is rejected by services.project_change_status.
+# Allowed moves. Anything else is rejected by services.project_change_status. Measured, offered and partly
+# delivered may be skipped (add-quote-sheet-lines C3).
 TRANSITIONS: dict[str, set[str]] = {
-    S.DRAFT: {S.CONFIRMED, S.CANCELLED},
+    S.DRAFT: {S.MEASURED, S.OFFERED, S.CONFIRMED, S.CANCELLED},
+    S.MEASURED: {S.OFFERED, S.CONFIRMED, S.DRAFT, S.CANCELLED},
+    S.OFFERED: {S.CONFIRMED, S.MEASURED, S.DRAFT, S.CANCELLED},
     S.CONFIRMED: {S.PROCUREMENT, S.PRODUCTION, S.DRAFT, S.CANCELLED},
     S.PROCUREMENT: {S.PRODUCTION, S.CANCELLED},
     S.PRODUCTION: {S.READY},
-    S.READY: {S.DELIVERED},
+    S.READY: {S.PART_DELIVERED, S.DELIVERED},
+    S.PART_DELIVERED: {S.DELIVERED},
     S.DELIVERED: {S.CLOSED},
     S.CLOSED: set(),
     S.CANCELLED: {S.DRAFT},
@@ -34,7 +41,9 @@ TRANSITIONS: dict[str, set[str]] = {
 
 # From procurement on, the fields production depends on are locked (MRP plans are computed from them).
 # Money, contacts, dates and notes stay editable: advances and debt change while the order is in the factory.
-EDITABLE_STATUSES = {S.DRAFT, S.CONFIRMED}
+PRESALE_STATUSES = {S.DRAFT, S.MEASURED, S.OFFERED}  # the client has not agreed yet: not a sale in any figure
+EDITABLE_STATUSES = PRESALE_STATUSES | {S.CONFIRMED}
+OPEN_STATUSES = {S.CONFIRMED, S.PROCUREMENT, S.PRODUCTION, S.READY, S.PART_DELIVERED}  # sold, not handed over yet
 # so'm per USD a Loyiha may carry: outside this a typo is far likelier than a real rate (119 990 for 11 999)
 USD_RATE_RANGE = (Decimal("1000"), Decimal("50000"))
 PRODUCTION_FIELDS = {

@@ -9,6 +9,7 @@ import { fmtDate, fmtMoney, toNum } from "@/lib/format";
 import { notifyError, notifyOk } from "@/lib/notify";
 
 import { projectsApi, useCalc, useCalcActions } from "./api";
+import { EDITABLE } from "./statuses";
 
 type Draft = Record<number, { qty: string; price: string }>;
 
@@ -40,7 +41,7 @@ export function CalcPage() {
     return d && (toNum(d.qty) !== Number(l.qty) || toNum(d.price) !== Number(l.price));
   }), [c, draft]);
   const total = (c?.lines ?? []).reduce((s, l) => s + lineSum(draft[l.id]?.qty ?? l.qty, draft[l.id]?.price ?? l.price), 0);
-  const locked = !!p && !["draft", "confirmed"].includes(p.status);
+  const locked = !!p && !EDITABLE.includes(p.status);
   const editable = can.update && !locked;
   const bad = Object.values(draft).some((d) => !(toNum(d.qty) >= 0) || !(toNum(d.price) >= 0));
 

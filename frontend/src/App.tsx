@@ -82,6 +82,7 @@ const ProfileSystemsListPage = lazy(() => import("@/modules/konstruktor/ProfileS
 const WorkstationsListPage = lazy(() => import("@/modules/production/WorkstationsListPage").then((m) => ({ default: m.WorkstationsListPage })));
 const WorkstationFormPage = lazy(() => import("@/modules/production/WorkstationFormPage").then((m) => ({ default: m.WorkstationFormPage })));
 const ProfileSystemFormPage = lazy(() => import("@/modules/konstruktor/ProfileSystemFormPage").then((m) => ({ default: m.ProfileSystemFormPage })));
+const OfferPrint = lazy(() => import("@/modules/konstruktor/OfferPrint").then((m) => ({ default: m.OfferPrint })));
 const McpPage = lazy(() => import("@/modules/mcp/McpPage").then((m) => ({ default: m.McpPage })));
 const SpecsPage = lazy(() => import("@/modules/specs/SpecsPage").then((m) => ({ default: m.SpecsPage })));
 const IdeasListPage = lazy(() => import("@/modules/specs/IdeasListPage").then((m) => ({ default: m.IdeasListPage })));
@@ -98,6 +99,7 @@ export function App() {
       <Route path="/print/procurement/orders/:id" element={<RequireAuth><RequirePage page="purchase_orders"><OrderPrint /></RequirePage></RequireAuth>} />
       <Route path="/print/accounting/reconciliation" element={<RequireAuth><RequirePage page="accounting_reports"><Later><ReconciliationPrint /></Later></RequirePage></RequireAuth>} />
       <Route path="/print/projects/:id/cut-plan" element={<RequireAuth><RequirePage page="constructions"><Later><CutPlanPrint /></Later></RequirePage></RequireAuth>} />
+      <Route path="/print/projects/:id/variants" element={<RequireAuth><RequirePage page="constructions"><RequirePage page="projects"><Later><OfferPrint /></Later></RequirePage></RequirePage></RequireAuth>} />
       <Route path="/print/kassa/orders/:id" element={<RequireAuth><RequirePage page="cash_orders"><Later><CashOrderPrint /></Later></RequirePage></RequireAuth>} />
       {/* Ish doskasi: the workers' board in its own minimal frame (add-shop-floor); it checks the switch itself */}
       <Route path="/shop-floor" element={<RequireAuth><Later><ShopFloorPage /></Later></RequireAuth>} />

@@ -7,13 +7,12 @@ import { PageHeader } from "@/components/PageHeader";
 import { Kpi, Pill, Segmented, Spinner } from "@/components/ui";
 import { fmtDate, fmtMoney } from "@/lib/format";
 import { projectsApi, useProjectSummary, type ProjectListItem, type ProjectStatus } from "@/modules/projects/api";
-import { STATUS } from "@/modules/projects/statuses";
+import { ACTIVE, STATUS } from "@/modules/projects/statuses";
 
 import { useDashboard } from "./api";
 import { SectionCard } from "./Sections";
 
-const ACTIVE: ProjectStatus[] = ["confirmed", "procurement", "production", "ready"];
-const TILES: ProjectStatus[] = ["draft", "confirmed", "procurement", "production", "ready", "delivered"];
+const TILES: ProjectStatus[] = ["offered", "confirmed", "procurement", "production", "ready", "delivered"];
 
 export function DashboardPage() {
   const { me, can } = useAuth();

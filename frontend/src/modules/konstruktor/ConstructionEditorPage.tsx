@@ -14,6 +14,7 @@ import { fmtMoney, toNum } from "@/lib/format";
 import { notifyError, notifyOk } from "@/lib/notify";
 import { pricingApi } from "@/modules/pricing/api";
 import { projectsApi } from "@/modules/projects/api";
+import { EDITABLE } from "@/modules/projects/statuses";
 import { RefSelect } from "@/modules/references/RefSelect";
 
 import {
@@ -36,8 +37,6 @@ import { DEFAULT_WIDTHS, WindowDrawing, type Widths } from "./WindowDrawing";
 
 type Sel = { path: Path; kind: "leaf" | "split" };
 type Meta = { name: string; system_id: number | null; product_type_id: number | null; count: number; notes: string };
-
-const EDITABLE = ["draft", "confirmed"];
 
 export function ConstructionEditorPage() {
   const { id, cid } = useParams();

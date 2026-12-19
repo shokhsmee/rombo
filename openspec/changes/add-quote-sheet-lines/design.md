@@ -82,3 +82,85 @@ outside the frame with their width, the threshold as a low band, joints as a hat
 9. Extenders: is the size on the order the frame or the opening? Which widths does each system have?
 10. Threshold: its height instead of the frame width at the bottom? Does a threshold door keep the bottom rubber?
 11. Шотланка: is «услуги» priced per m² of the gridded glass or of the whole construction?
+
+# Part C (sales)
+
+The sheet's side tables show how sales compares today: "пвх6000+термо 5700 / энгелберг+термо 5700",
+"Энг+колен+термо / Термо 306+колен / Термо лам+колен" — one order, the same windows, a few sets of systems, one price
+each. A set may mix systems (PVC windows with aluminium doors), so a variant is not simply "one other system".
+
+## C1 Variants — `ProjectVariant` + `ProjectVariantLine`
+A Loyiha keeps up to 4 variants beside its present state ("Hozirgi"). A variant has a name and lines
+`construction → system`; a construction without a line (or one drawn later) keeps its own system. Nothing about the
+price is stored: every variant is cut and priced when it is opened, by the same engine and `price_lines` as the
+Loyiha, with the offcuts reserved for it. A variant the engine refuses for one construction (a sash outside the bar, a
+size too small) shows that reason and no total; it can't be chosen.
+
+- **Glass and sill go by name.** A design holds price-list ids, and each system has its own list. `translate()` finds
+  the line with the same name in the other list (`pricing.names.name_key`: case, spaces, Latin look-alike letters and ь
+  ignored; a sill by its width, «Подокон 35» = «под оконник 35»). No such glass → the other system's own glass; no such
+  sill → no sill. Each replacement is written on the variant ("Almashdi: …"), because it changes the price.
+- **One currency.** Lists are in USD or so'm: totals are shown in the Loyiha's currency with its `usd_rate`. Without a
+  rate the sums stay apart and nothing is compared.
+- **Choosing** ("Tanlash", before Xaridda only) puts the systems and translated designs on the constructions, recuts
+  them, and, if the Loyiha already has a hisob-kitob, refills it. The variant then holds what was there before, with
+  the designs as they were, so the client can change their mind and get the same glass and sill back.
+- **Old hisob-kitob.** `fill_calc` now also sets to 0 the drawing lines of calcs whose price list no construction uses
+  any more; before, a Loyiha moved to another system counted both lists. Lines typed by hand stay.
+- **The total shown is the amount after choosing.** Hand-typed hisob-kitob lines are in every column ("Shundan qo'lda
+  yozilgan"), and choosing takes today's list prices for the drawing lines. Without a needed USD rate choosing is
+  refused when there is a hisob-kitob: the amount would silently stay the old system's.
+- **Nothing cheap by omission.** What the present system prices and the other one does not map (hardware, seals) is
+  listed and marks the variant "Narxi to'liq emas"; it is not "Eng arzon" and not on the client's paper unless ticked.
+- **Hands win.** A glass or sill changed after choosing clears the kept drawing, so taking back does not undo it. A sill
+  the other list lacked comes back, also after a resize.
+- Choosing also frees offcuts reserved for a profile no longer cut, and on a confirmed Loyiha reminds to recompute the
+  frozen materials. A system switched off can only be taken back, not newly chosen.
+
+Rejected: storing the variant's price (it would disagree with the price list without saying so; the hisob-kitob is the
+snapshot); a copy of the Loyiha per variant (three orders for one client in every report); only "one system for all"
+(the sheet's own examples mix systems).
+
+## C2 Price lists from the workshop's file
+Narxlar → "Jadvaldan yuklash": the .xls/.xlsx is read on the server and nothing is saved. Each block with a header row
+(№ · Ед.изм. · Кол-во · Цена) is shown with its tab, title, date, currency, bar length and lines; the user ticks the
+ones to load and may rename them. The second call sends the file again with the ticks, so the server never trusts
+prices from the browser.
+
+- Loaded lists are **inactive** and marked **"Sex tasdiqlamagan"** (`PriceList.needs_check`). Each colour is its own
+  list because each is its own block (Белый / LAM / 306G).
+- Currency is a guess from the L / Z / T prices (above 1000 → so'm), shown and changeable.
+- The file mixes currencies inside a block (a USD block with «арка» 50 000) and has empty prices. Such lines load
+  **inactive** with a warning instead of entering a hisob-kitob as 50 000 dollars.
+- An existing name is refused: loading never changes a list in use.
+
+A price list alone can't be drawn with; it needs a profile system. "Boshqa narx ro'yxatiga nusxa" on a profile system
+copies its numbers and finds each mapped line in the new list by name, then by kind («Петля дверная 3ска» →
+«Петля дверная»). What was guessed and what was not found is listed. The copy is inactive and unconfirmed: its widths
+are those of another profile until the workshop gives the real ones.
+
+Rejected: a migration that loads the file (its prices are from 2022–2026, and the workshop has not said which are
+current — question 5); matching lines to roles with no system to copy from.
+
+## C3 Statuses
+`measured` "O'lchov olindi" and `offered` "Taklif berildi" between Qoralama and Tasdiqlangan; `part_delivered` "Qisman
+yetkazildi" between Tayyor and Yetkazildi. All three may be skipped, so today's path still works.
+
+| From | To |
+|---|---|
+| draft | measured, offered, confirmed, cancelled |
+| measured | offered, confirmed, draft, cancelled |
+| offered | confirmed, measured, draft, cancelled |
+| ready | part_delivered, delivered |
+| part_delivered | delivered |
+
+- `measured` / `offered` are **not sales yet**: everything stays editable, they are left out of sales figures and of the
+  MRP, and materials freeze when the Loyiha is confirmed from any of the three.
+- `part_delivered` is still an open order: overdue, in the pipeline and in the MRP like `ready`; its offcuts count as used.
+
+Rejected: setting "Qisman yetkazildi" from stock deliveries (the first delivery move doesn't say whether the order is
+complete when items are not stocked products; can follow once workshops use the moves).
+
+## Open questions for the workshop (Part C)
+12. Which of the file's lists are current, and which widths (rom, impost, tabaqa) does each system have?
+13. Does a client's offer show the price per m² too, or only the total per variant?

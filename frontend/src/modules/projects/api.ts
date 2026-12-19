@@ -4,7 +4,8 @@ import { crudResource } from "@/lib/crud";
 import { api, type Ref } from "@/lib/api";
 
 export type ProjectStatus =
-  | "draft" | "confirmed" | "procurement" | "production" | "ready" | "delivered" | "closed" | "cancelled";
+  | "draft" | "measured" | "offered" | "confirmed" | "procurement" | "production" | "ready" | "part_delivered" | "delivered"
+  | "closed" | "cancelled";
 export type Currency = "UZS" | "USD";
 
 export type ProjectListItem = {

@@ -205,6 +205,42 @@ class Construction(AuditModel, SoftDeleteModel):
         return self.code or f"KS #{self.pk}"
 
 
+class ProjectVariant(AuditModel):
+    """The Loyiha's constructions in other profile systems, to compare prices (add-quote-sheet-lines C1).
+    The price is never stored: it is cut and priced when shown."""
+
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="variants")
+    name = models.CharField("Nomi", max_length=150)
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "Variant"
+        verbose_name_plural = "Variantlar"
+
+    def __str__(self):
+        return self.name
+
+
+class ProjectVariantLine(models.Model):
+    """This construction in that system. A construction without a line keeps its own system."""
+
+    variant = models.ForeignKey(ProjectVariant, on_delete=models.CASCADE, related_name="lines")
+    construction = models.ForeignKey(Construction, on_delete=models.CASCADE, related_name="+")
+    system = models.ForeignKey(ProfileSystem, on_delete=models.PROTECT, related_name="+")
+    # the drawing and its order type as they were in that system, kept when another variant was chosen over it: gives
+    # the same glass and sill back. {} = it was drawn there, but the lines were changed by hand since
+    design = models.JSONField(null=True, blank=True)
+    product_type = models.ForeignKey("references.RefItem", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["variant", "construction"],
+                                               name="konstruktor_variant_construction_unique")]
+
+    def __str__(self):
+        return f"{self.construction_id} → {self.system_id}"
+
+
 class OffcutStatus(models.TextChoices):
     FREE = "free", "Bo'sh"
     RESERVED = "reserved", "Band"
