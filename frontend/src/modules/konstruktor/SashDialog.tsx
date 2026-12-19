@@ -18,15 +18,19 @@ const OPTIONS: { value: SashType | "fixed"; label: string }[] = [
 ];
 
 /** `divided` = the sash holds imposts, so it cannot slide. */
-export function SashTypePicker({ sash, onChange, divided }: { sash: Sash | null; onChange: (s: Sash | null) => void; divided: boolean }) {
+/** `arched`: the cell lies under the arch, where no sash can stand (add-quote-sheet-lines D1). */
+export function SashTypePicker({ sash, onChange, divided, arched }: {
+  sash: Sash | null; onChange: (s: Sash | null) => void; divided: boolean; arched?: boolean;
+}) {
   const current = sash?.type ?? "fixed";
   return (
     <div className="grid grid-cols-3 gap-1.5">
       {OPTIONS.map((o) => {
-        const off = divided && o.value === "sliding";
+        const underArch = !!arched && o.value !== "fixed";
+        const off = (divided && o.value === "sliding") || underArch;
         return (
           <button key={o.value} type="button" aria-pressed={current === o.value} disabled={off}
-            title={off ? "Ichida impost bor tabaqa surilmaydi" : o.label}
+            title={underArch ? "Arka ostida tabaqa bo'lmaydi" : off ? "Ichida impost bor tabaqa surilmaydi" : o.label}
             onClick={() => onChange(o.value === "fixed" ? null : sashOfType(sash, o.value))}
             className={`press grid place-items-center gap-1 rounded-lg border p-1.5 text-2xs disabled:cursor-not-allowed disabled:opacity-40 ${current === o.value ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-muted hover:border-line-strong"}`}>
             <SashIcon type={o.value} />

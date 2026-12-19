@@ -24,7 +24,9 @@ import {
   atShtulp, canShtulp, cellAt, defaultDesign, divideCell, evenSizes, FILL_LABEL, findCell, flipSash, hasSliding, isShtulp, isSplit,
   LAMBRI_DEFAULT, LAMBRI_DIR_LABEL, LAMBRI_MAX, LAMBRI_MIN, layout, mainGlass, maxPart, mergeCell, mergeParent, MIN_CELL, mm, pathKey,
   resizeOuter, resizePart, resizeSection, sashOwner, sectionAxis, sectionMax, setDivider, setSash, spanOf, TEMPLATES, updateCell, withFill,
-  withGlass, type Design, type Dim, type Divider, type Fill, type LambriDir, type Leaf, type Path, type Sash,
+  withGlass, clearArchTop, GRID_LABEL, JOIN_LABEL, MAX_EXT, MAX_GRID, MIN_ARCH, MIN_EXT, MIN_STRAIGHT, SIDE_NAME, SIDES,
+  type Design, type Dim, type Divider, type Fill, type Grid, type GridKind, type Join, type LambriDir, type Leaf, type Path, type Sash,
+  type Side4,
 } from "./design";
 import { anchorOf, DimEditor, EqualiseButtons, type Anchor } from "./DimEditor";
 import { DivideDialog, WhereToDivide } from "./DivideDialog";
@@ -393,6 +395,7 @@ export function ConstructionEditorPage() {
               </Field>
               <Extras design={design} items={priceList?.items ?? []} overhang={toNum(system?.sill_overhang ?? "100")}
                 onChange={(patch) => setDesign((d) => ({ ...d, ...patch }))} />
+              <Shape design={design} onChange={(patch) => setDesign((d) => ({ ...d, ...patch }))} />
               <Field label="Izoh"><Textarea rows={2} value={meta.notes} onChange={(e) => setMeta({ ...meta, notes: e.target.value })} /></Field>
             </fieldset>
           </Panel>
@@ -412,7 +415,8 @@ export function ConstructionEditorPage() {
       <Dialog open={templates && editable} onClose={() => setTemplates(false)} title="Shablon tanlang" width="max-w-3xl">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {TEMPLATES.map((t) => (
-            <button key={t.key} type="button" onClick={() => { setDesign({ ...withGlass(structuredClone(t.design), start?.glass ?? null), sill: design.sill, dismantle: design.dismantle }); setSel(null); setTemplates(false); }}
+            <button key={t.key} type="button" onClick={() => { setDesign(clearArchTop({ ...withGlass(structuredClone(t.design), start?.glass ?? null), sill: design.sill, dismantle: design.dismantle,
+              threshold: design.threshold, joins: design.joins, extenders: design.extenders })); setSel(null); setTemplates(false); }}
               className="press grid gap-2 rounded-xl border border-line bg-surface p-3 text-left hover:border-accent">
               <WindowDrawing design={t.design} compact className="h-28 w-full" />
               <span className="text-sm font-medium">{t.label}</span>
@@ -502,6 +506,106 @@ function Extras({ design, items, overhang, onChange }: {
   );
 }
 
+/** Part B of add-quote-sheet-lines (design.md D1, D2, D4, D5): the arch, the door threshold, and what stands
+ *  outside the frame on each side — an extender and a joint with the next construction. */
+function Shape({ design, onChange }: { design: Design; onChange: (patch: Partial<Design>) => void }) {
+  const maxRise = Math.floor(Math.min(design.w / 2, design.h - MIN_STRAIGHT));
+  const setSide = <K extends "extenders" | "joins">(key: K, side: Side4, value: NonNullable<Design[K]>[Side4] | null) => {
+    const next = { ...(design[key] ?? {}) } as Record<Side4, unknown>;
+    if (value == null) delete next[side]; else next[side] = value;
+    onChange({ [key]: Object.keys(next).length ? next : undefined } as Partial<Design>);
+  };
+  return (
+    <div className="grid gap-3 rounded-lg border border-line p-3">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <Toggle checked={!!design.arch} label="Arka" disabled={!design.arch && maxRise < MIN_ARCH}
+          onChange={(on) => onChange(on ? clearArchTop({ ...design, arch: { h: Math.max(MIN_ARCH, Math.min(Math.round(design.w / 4), maxRise)) } })
+            : { arch: undefined })} />
+        <Toggle checked={!!design.threshold} label="Ostona (porog)" onChange={(on) => onChange({ threshold: on || undefined })} />
+      </div>
+      {design.arch && (
+        <Field label="Arka balandligi, mm" hint={`${MIN_ARCH}–${maxRise} mm; eni yarmi — yarim doira`}>
+          <MmInput whole min={MIN_ARCH} max={Math.max(maxRise, MIN_ARCH)} value={design.arch.h} onCommit={(h) => onChange({ arch: { h } })} />
+        </Field>
+      )}
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-muted">
+            <th className="pb-1 font-normal">Tomon</th>
+            <th className="pb-1 font-normal">Kengaytirgich, mm</th>
+            <th className="pb-1 font-normal">Ulanish</th>
+          </tr>
+        </thead>
+        <tbody>
+          {SIDES.map((side) => {
+            const blocked = side === "top" && !!design.arch;
+            return (
+              <tr key={side}>
+                <td className="py-0.5 pr-2">{SIDE_NAME[side]}</td>
+                <td className="py-0.5 pr-2">
+                  <OptionalMm value={design.extenders?.[side]} disabled={blocked} min={MIN_EXT} max={MAX_EXT}
+                    onCommit={(v) => setSide("extenders", side, v)} />
+                </td>
+                <td className="py-0.5">
+                  <Select value={design.joins?.[side] ?? ""} disabled={blocked} aria-label={`${SIDE_NAME[side]} ulanish`}
+                    onChange={(e) => setSide("joins", side, (e.target.value || null) as Join | null)}>
+                    <option value="">Yo'q</option>
+                    {(Object.keys(JOIN_LABEL) as Join[]).map((j) => <option key={j} value={j}>{JOIN_LABEL[j]}</option>)}
+                  </Select>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted">Ulanishni ikki konstruksiyadan faqat bittasiga qo'ying.</p>
+    </div>
+  );
+}
+
+/** A size that may be left empty (= none). */
+function OptionalMm({ value, onCommit, disabled, min, max }: {
+  value?: number; onCommit: (v: number | null) => void; disabled?: boolean; min: number; max: number;
+}) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  useEffect(() => setText(value == null ? "" : String(value)), [value]);
+  const empty = !text.trim();
+  const bad = !empty && !(toNum(text) >= min && toNum(text) <= max);
+  const commit = () => {
+    if (bad) return;
+    const v = empty ? null : Math.round(toNum(text));
+    if (v !== (value ?? null)) onCommit(v);
+  };
+  return (
+    <Input inputMode="numeric" className="w-24 text-right tabular" placeholder="—" value={text} disabled={disabled}
+      error={bad ? `${min}–${max}` : undefined} onChange={(e) => setText(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()} />
+  );
+}
+
+/** «Шотланка» on a glass cell: none, or rows × columns of narrow or wide bars (D3). */
+function GridFields({ grid, onChange }: { grid: Grid | null; onChange: (g: Grid | null) => void }) {
+  const kind: GridKind | "" = grid ? grid.kind ?? "narrow" : "";
+  const count = (v: number, other: number) => Math.max(1, Math.min(MAX_GRID, v)) * other > 1;
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-sm font-medium">Shotlanka</span>
+      <Segmented size="sm" value={kind || "none"} onChange={(v: string) => onChange(v === "none" ? null : { rows: grid?.rows ?? 2, cols: grid?.cols ?? 2, kind: v as GridKind })}
+        options={[{ value: "none", label: "Yo'q" }, ...(Object.keys(GRID_LABEL) as GridKind[]).map((k) => ({ value: k, label: GRID_LABEL[k] }))]} />
+      {grid && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Qator">
+            <Stepper value={grid.rows} onChange={(rows) => count(rows, grid.cols) && onChange({ ...grid, rows: Math.min(rows, MAX_GRID) })} />
+          </Field>
+          <Field label="Ustun">
+            <Stepper value={grid.cols} onChange={(cols) => count(cols, grid.rows) && onChange({ ...grid, cols: Math.min(cols, MAX_GRID) })} />
+          </Field>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Stepper({ value, onChange, disabled }: { value: number; onChange: (v: number) => void; disabled?: boolean }) {
   return (
     <div className="flex h-9 items-center rounded-lg border border-line bg-surface">
@@ -530,6 +634,7 @@ function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaul
   const canInSash = !!leaf.sash && leaf.sash.type !== "sliding";
   const inSash = canInSash && (where ?? leaf.sash?.type === "door");
   const canV = w / parts >= MIN_CELL, canH = h / parts >= MIN_CELL;
+  const arched = !!design.arch && (layout(design).leaves.find((l) => pathKey(l.path) === pathKey(path))?.y ?? 1) < 0.01;
   return (
     <fieldset disabled={disabled} className="grid gap-4">
       <div className="grid gap-1.5">
@@ -542,7 +647,8 @@ function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaul
 
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">{inside ? "Ochilishi — butun tabaqa" : "Ochilishi"}</span>
-        <SashTypePicker sash={sash} onChange={onSash} divided={inside} />
+        <SashTypePicker sash={sash} onChange={onSash} divided={inside} arched={arched} />
+        {arched && <span className="text-xs text-muted">Arka ostidagi katak — faqat qo'zg'almas</span>}
         {sash && owner && (
           <div className="grid gap-2 pt-1">
             <SashSide sash={sash} onChange={onSash} width={spanOf(design, owner).w} shtulp={atShtulp(design.root, owner)} />
@@ -573,6 +679,13 @@ function LeafInspector({ design, path, leaf, owner, disabled, glassItems, defaul
             onChange={(lambri) => onChange((l) => ({ ...l, lambri }))} />
         )}
       </div>
+
+      {fill === "glass" && (
+        <GridFields grid={leaf.grid ?? null} onChange={(grid) => onChange((l) => {
+          const { grid: _, ...rest } = l;
+          return grid ? { ...rest, grid } : rest;
+        })} />
+      )}
 
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">Bo'lish</span>

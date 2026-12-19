@@ -22,15 +22,67 @@ export const LAMBRI_DEFAULT: Lambri = { width: 100, dir: "h" };
 export const LAMBRI_MIN = 50, LAMBRI_MAX = 600;
 export const LAMBRI_DIR_LABEL: Record<LambriDir, string> = { h: "Yotiq", v: "Tik" };
 
-export type Leaf = { fill?: Fill; glass?: number | null; sash?: Sash | null; lambri?: Lambri };
+/** «Шотланка»: bars inside the glass unit, rows × columns of equal panes; wide or narrow bars (add-quote-sheet-lines D3). */
+export type GridKind = "wide" | "narrow";
+export type Grid = { rows: number; cols: number; kind?: GridKind };
+export const GRID_LABEL: Record<GridKind, string> = { narrow: "Tor", wide: "Keng" };
+export const MAX_GRID = 12;
+
+export type Leaf = { fill?: Fill; glass?: number | null; sash?: Sash | null; lambri?: Lambri; grid?: Grid | null };
 /** With a `sash` the imposts stand inside that sash (a balcony door with a crossbar); sizes still span the whole cell. */
 export type SplitCell = { split: "v" | "h"; sizes: number[]; cells: Cell[]; dividers?: Divider[]; sash?: Sash | null };
 export type Cell = Leaf | SplitCell;
 /** A window sill: a price-list line and its length in mm; without `length` it is the width + the system's sill
  *  overhang (add-quote-sheet-lines). */
 export type Sill = { item: number; length?: number | null };
-/** `sill` and `dismantle` (an old window is taken out for this one) belong to the construction as a whole. */
-export type Design = { w: number; h: number; root: Cell; sill?: Sill | null; dismantle?: boolean };
+/** The four sides of the frame. */
+export type Side4 = "left" | "right" | "top" | "bottom";
+export const SIDES: Side4[] = ["left", "right", "top", "bottom"];
+export const SIDE_NAME: Record<Side4, string> = { left: "Chap", right: "O'ng", top: "Yuqori", bottom: "Past" };
+/** A joint with the next construction along a side: a flat connector or an adapter pipe (D2). */
+export type Join = "connector" | "adapter";
+export const JOIN_LABEL: Record<Join, string> = { connector: "Biriktirgich", adapter: "Adapter truba" };
+export const MIN_ARCH = 100, MIN_STRAIGHT = 300, MIN_EXT = 10, MAX_EXT = 200;
+
+/** `sill` and `dismantle` (an old window is taken out for this one) belong to the construction as a whole, and so do
+ *  Part B's shapes (add-quote-sheet-lines design.md): `arch` — the frame top is a circular segment of rise `h` over the
+ *  whole width; `extenders` — mm added outside the frame on a side; `joins`; `threshold` — the bottom frame piece is
+ *  a door threshold. */
+export type Design = {
+  w: number; h: number; root: Cell; sill?: Sill | null; dismantle?: boolean;
+  arch?: { h: number } | null; extenders?: Partial<Record<Side4, number>>; joins?: Partial<Record<Side4, Join>>; threshold?: boolean;
+};
+
+/** The arch of a design: its radius and where a curve `inset` mm inside the outer one is at x (y down from the top).
+ *  Same formulas as `Arch` in the engine. */
+export type ArchGeom = { w: number; rise: number; radius: number; y: (x: number, inset?: number) => number };
+/** Nothing may sit on top of an arch (D1): drops a top extender and a top joint when the design has one. */
+export function clearArchTop(d: Design): Design {
+  if (!d.arch) return d;
+  const drop = <T extends object>(o: T | undefined) => {
+    if (!o || !("top" in o)) return o;
+    const { top: _, ...rest } = o as T & { top?: unknown };
+    return Object.keys(rest).length ? (rest as T) : undefined;
+  };
+  return { ...d, extenders: drop(d.extenders), joins: drop(d.joins) };
+}
+
+export function archOf(d: Pick<Design, "w" | "arch">): ArchGeom | null {
+  const rise = d.arch?.h;
+  if (!rise || rise <= 0 || rise > d.w / 2 + 1e-6) return null;
+  const radius = (d.w * d.w / 4 + rise * rise) / (2 * rise);
+  const y = (x: number, inset = 0) => {
+    const r = radius - inset, dx = Math.min(Math.abs(x - d.w / 2), r);
+    return radius - Math.sqrt(Math.max(r * r - dx * dx, 0));
+  };
+  return { w: d.w, rise, radius, y };
+}
+
+/** The outline of an arched frame (inset 0) or of its inner edge (inset = frame width), as an SVG path. */
+export function archOutline(a: ArchGeom, h: number, inset = 0): string {
+  const x1 = inset, x2 = a.w - inset, y = a.y(x1, inset), r = a.radius - inset;
+  return `M${x1} ${h - inset}V${y}A${r} ${r} 0 0 1 ${x2} ${y}V${h - inset}Z`;
+}
 
 export const isSplit = (c: Cell): c is SplitCell => "split" in c && !!(c as SplitCell).split;
 
@@ -213,7 +265,8 @@ function fillingOf(leaf: Leaf): Leaf {
 
 /** The leaf with another filling: lambri gets its strips (the last ones used, or 100 mm lying), others lose them. */
 export function withFill(leaf: Leaf, fill: Fill, last: Lambri = LAMBRI_DEFAULT): Leaf {
-  const { lambri, ...rest } = leaf;
+  const { lambri, grid, ...rest } = leaf;
+  if (fill === "glass" && grid) return { ...rest, fill, grid };
   return fill === "lambri" ? { ...rest, fill, lambri: lambri ?? last } : { ...rest, fill };
 }
 
@@ -436,6 +489,7 @@ export const TEMPLATES: Template[] = [
   { key: "single", label: "Bir tabaqa", design: { w: 700, h: 1400, root: g(tt()) } },
   { key: "two", label: "Ikki qism", design: { w: 1300, h: 1400, root: { split: "v", sizes: [650, 650], cells: [g(), g(tt())] } } },
   { key: "three", label: "Uch qism", design: { w: 2000, h: 1400, root: { split: "v", sizes: [650, 700, 650], cells: [g(tt("left")), g(), g(tt("right"))] } } },
+  { key: "arched", label: "Arkali", design: { w: 1400, h: 1800, arch: { h: 400 }, root: { split: "h", sizes: [550, 1250], cells: [g(), { split: "v", sizes: [700, 700], cells: [g(), g(tt())] }] } } },
   { key: "transom", label: "Fortochkali", design: { w: 1300, h: 1600, root: { split: "h", sizes: [400, 1200], cells: [g({ type: "tilt", hinge: "bottom" }), { split: "v", sizes: [650, 650], cells: [g(), g(tt())] }] } } },
   { key: "balcony", label: "Balkon bloki", design: { w: 2100, h: 2150, root: { split: "v", sizes: [750, 1350], cells: [
     { fill: "glass", sash: { type: "door", hinge: "left" } },

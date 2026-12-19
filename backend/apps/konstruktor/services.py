@@ -152,6 +152,11 @@ def evaluate(system: ProfileSystem, design: dict) -> dict:
     except engine.EngineError as e:
         raise _design_error(e) from e
     out = res.as_dict()
+    capacity = float(system.bar_length_mm) - float(system.trim_mm)
+    longest = max((pc for pc in out["pieces"] if pc["length"] > capacity + 1e-6), key=lambda pc: pc["length"], default=None)
+    if longest:  # caught here, or the whole project's cutting plan fails later (add-quote-sheet-lines D1)
+        raise ValidationFailed(f"«{longest['label']}» {longest['length']:g} mm — xlistdan ({capacity:g} mm) uzun",
+                               field="design.arch" if "arka" in longest["label"] else "design")
     if out["sill"] and not PriceListItem.objects.filter(pk=out["sill"]["item"],
                                                          price_list_id=system.price_list_id).exists():
         raise ValidationFailed(f"Podokonnik «{system.price_list.name}» narx ro'yxatidan bo'lsin", field="design.sill")
@@ -224,10 +229,12 @@ def price_lines(entries: list[tuple], stock: dict | None = None) -> dict:
             s = sills[res["sill"]["item"]]
             s[0] += _q(res["sill"]["length"]) / 1000 * count
             s[1] += count
-        # a net is asked for by hand, so it must not vanish from the price when the system has no row for it
-        nets = res["counts"].get("net", 0)
-        if nets and not maps.get((system.pk, Role.NET)):
-            miss(f"{system.pk}:net", f"{Role.NET.label} ({system.name})", _q(nets) * count, "dona")
+        # a net, an arch or a glass grid is asked for by hand, so it must not vanish from the price when the
+        # system has no row for it
+        for role, unit in ((Role.NET, "dona"), (Role.ARCH, "m"), (Role.GRID_WIDE, "m"), (Role.GRID_NARROW, "m")):
+            amount = sources.get(role, 0)
+            if amount and not maps.get((system.pk, role)):
+                miss(f"{system.pk}:{role}", f"{role.label} ({system.name})", _q(amount) * count, unit)
         # everything else: source quantity × factor
         for (sid, role), mapped in maps.items():
             if sid != system.pk or role in BAR_ROLES:

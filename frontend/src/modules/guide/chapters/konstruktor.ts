@@ -215,6 +215,20 @@ export const CHAPTERS: GuideSection[] = [
         ],
       },
       {
+        h: "Arka, ostona, kengaytirgich, ulanish, shotlanka",
+        text: "Konstruksiya oynasidagi «Konstruksiya» bo'limida: «Arka» va uning balandligi, «Ostona (porog)», har tomonga kengaytirgich va ulanish. Shotlanka — oynali katakni tanlab, «Shotlanka» da.",
+        points: [
+          "Arka — romning tepasi butun eni bo'ylab yoy. Balandligi 100 mm dan eni yarmigacha (eni yarmi — yarim doira). Tayyor: Shablon → «Arkali».",
+          "Arka ostidagi katakka tabaqa qo'yilmaydi. Gorizontal impost arka boshlanishidan pastda bo'lsin; vertikal impost arkagacha boradi.",
+          "Arka ostidagi oyna to'g'ri to'rtburchak o'lchamida hisoblanadi (oyna shundan kesiladi). Rom tepasi va shtapik yoyi — «Arka» qatori, metr.",
+          "Ostona — rom pasti o'rniga, ikki yon orasida (eni − 2 × rom eni). Eshik tabaqasi bo'lmasa ogohlantiradi.",
+          "Kengaytirgich — romning tashqarisiga, o'sha tomon uzunligida (10–200 mm). Eni × bo'yi rom o'lchami qoladi; chizmada umumiy o'lcham ham chiqadi.",
+          "Ulanish — keyingi konstruksiya bilan: «Biriktirgich» yoki «Adapter truba», o'sha tomon uzunligida, Raskroyda kesiladi. Ikki konstruksiyadan faqat bittasiga qo'ying.",
+          "Shotlanka — qator × ustun, tor yoki keng. Hisob: tayoqlar metri, kesishmalar (plyus), uchlar (finish) va shotlankali oyna m².",
+          "Profil tizimida bu qatorlar bog'lanmagan bo'lsa, arka va shotlanka «Narx ro'yxatida bog'lanmagan» ostida ko'rinadi — narxga kirmaydi, yo'qolmaydi ham.",
+        ],
+      },
+      {
         h: "Profil tizimi (sozlamalar)",
         text: "Konstruktor qanday hisoblashi profil tizimida yoziladi: profil enlari, zaxiralar, oyna ayirmalari va narx ro'yxatiga bog'lanish. Buni rahbar yoki texnolog bir marta sozlaydi: Sozlamalar → Profil tizimlari.",
         shot: {

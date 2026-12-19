@@ -3,6 +3,19 @@
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
 ## 2026-12-19
+- `add-quote-sheet-lines` Part B (design.md D1–D6): the old program's shapes and the quote sheet's lines for them.
+  **Arch** `arch: {h}` — the frame top is a circular segment (100 mm … half the width); top frame piece = outer arc
+  + weld, sides = straight part, beads under it bent, vertical imposts to the curve, cells under it priced by their
+  rectangle (`arched`), no sash under it, a transom may not cross it; role `arch` (m, bent profile + beads).
+  **Joints** `joins: {side: connector | adapter}` and **extenders** `extenders: {side: mm}` — one piece per side, cut
+  in the Raskroy (bar roles `connector`, `adapter`, `extender`), result `outer` with the extenders. **Threshold**
+  `threshold: true` — bottom frame piece → `threshold` (width − 2 frame widths), 2 corners fewer, warned without a
+  door. **Шотланка** `grid: {rows, cols, kind}` on a glass leaf — `grid_wide` / `grid_narrow` (m), `grid_cross`,
+  `grid_end`, `grid_m2`. Arch and grid show under the unmapped lines until the system maps them. Editor controls,
+  "Arkali" template, screen + Chizma PDF drawing (clipped arch, rise size, bands, overall size, grid bars) and a data
+  table. Saving refuses any piece longer than the system's bar (a big arch), naming it. Migration
+  konstruktor.0008 (role choices only); older results unchanged. Nothing is mapped on Rombo
+  Termo 65 until the workshop answers questions 6–11. Why: the user asked for Part B of the quote sheet.
 - `fix(konstruktor)`: on wide screens (xl) the construction editor's drawing stays pinned under the top bar while the
   Katak / Hisob / Konstruksiya panels scroll past it, and the drawing shrinks to fit the screen height, so the sizes,
   the drawing and its warnings stay in view together. Narrower screens keep the single column as before.

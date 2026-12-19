@@ -58,11 +58,14 @@ export type EngineCell = {
 export type EngineWarning = { path: string; code: string; text: string };
 export type EngineResult = {
   w: number; h: number; area_m2: number; pieces: EnginePiece[];
-  glass: { cell: number; panel?: number; item: number | null; w: number; h: number; m2: number }[];
+  glass: { cell: number; panel?: number; item: number | null; w: number; h: number; m2: number; arched?: boolean;
+    grid?: { rows: number; cols: number; kind: string } }[];
   /** `lambri`: the strips of a lambri filling (add-section-sizes-and-lambri); `last` = the width the last one is cut to */
   fills: { cell: number; panel?: number; fill: string; w: number; h: number; m2: number; lambri?: LambriStrips }[];
   cells: EngineCell[]; counts: Record<string, number>; lengths_m: Record<string, number>;
   warnings?: EngineWarning[]; // none on constructions saved before adopt-profstroy-builder step 2
+  /** add-quote-sheet-lines Part B: only when the design has them */
+  arch?: { h: number; radius: number; length: number }; outer?: [number, number];
 };
 
 export type PriceLine = {
