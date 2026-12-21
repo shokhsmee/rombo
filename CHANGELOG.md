@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
+## 2026-12-22
+- New brand mark (ADR 0016): the soft "A", black on white, replaces the three-squares mark in the app (sidebar,
+  login, shop floor, print pages), the browser tab icon (`favicon.ico`/`.png`) and the installed-app icon
+  (`manifest.webmanifest`, `icon-192/512.png`, `apple-touch-icon.png`); `public/brand/*.svg` updated. Why: owner's choice.
+
 ## 2026-12-21
 - fix (no behaviour change): list pages no longer run queries per row — Yetkazib beruvchilar balances in one batch
   (`accounting.selectors.partner_balances`, 106 → 8 queries), Pul so'rovlari "to'langan" from one prefetch (list only;

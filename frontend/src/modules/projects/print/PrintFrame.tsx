@@ -41,7 +41,7 @@ export function PrintFrame({ title, children }: { title: string; children: React
 export function RomboMark({ size = 34 }: { size?: number }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <BrandMark size={size} className="text-[#222]" />
+      <BrandMark size={size} className="text-black" />
       <span className="leading-none">
         <b className="block font-sans text-[22px] tracking-tight">Rombo</b>
         <span className="font-sans text-[9px]">фабрика сборки окон и дверей</span>
