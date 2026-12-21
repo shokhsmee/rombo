@@ -78,7 +78,7 @@ function Frame({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-ground">
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5 md:px-6">
-        <BrandMark size={28} className="text-brand" />
+        <BrandMark size={28} className="text-ink" />
         <span className="text-lg font-semibold tracking-tight">Ish doskasi</span>
         <span className={`ml-1 inline-flex items-center gap-1.5 text-xs ${connected ? "text-ok" : "text-faint"}`} title={connected ? "Jonli yangilanadi" : "Aloqa tiklanmoqda"}>
           <Radio className="size-3.5" strokeWidth={1.75} />{connected ? "Jonli" : "Oflayn"}

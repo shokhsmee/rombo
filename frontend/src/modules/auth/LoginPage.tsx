@@ -53,7 +53,7 @@ export function LoginPage() {
         <div aria-hidden className="login-sheen absolute inset-0" />
 
         <div className="relative grid justify-items-center gap-10">
-          <BrandMark size={220} className="login-float text-brand drop-shadow-[0_24px_60px_color-mix(in_oklab,var(--color-brand)_55%,transparent)]" />
+          <span className="login-float drop-shadow-[0_24px_60px_rgb(0_0_0/0.55)]"><BrandMark size={220} className="block text-white" /></span>
           <div className="grid justify-items-center gap-3 text-white">
             <span className="text-5xl font-semibold tracking-[0.32em] pl-[0.32em] xl:text-6xl">ROMBO</span>
             <span className="text-sm tracking-[0.18em] text-white/55 uppercase">фабрика сборки окон и дверей</span>
@@ -70,7 +70,7 @@ export function LoginPage() {
 
         <form onSubmit={submit} noValidate className="anim-pop relative grid w-full max-w-[360px] gap-7">
           <div className="grid justify-items-start gap-6">
-            <BrandMark size={44} className="text-brand" />
+            <BrandMark size={44} className="text-ink" />
             <div className="grid gap-1.5">
               <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-ink">Tizimga kirish</h1>
               <p className="text-muted">Rombo ERP</p>
