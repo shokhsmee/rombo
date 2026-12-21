@@ -455,6 +455,8 @@ def test_posting_writes_the_ledger_and_the_received_qty(admin):
     assert admin.get(f"{API}/projects/{project['id']}/").json()["procurement"]["received_pct"] == 100
     balance = admin.get(f"{API}/procurement/suppliers/{sup['id']}/").json()
     assert Decimal(balance["balance_uzs"]) == Decimal("26880000.00")
+    listed = {s["id"]: s for s in admin.get(f"{API}/procurement/suppliers/").json()["items"]}
+    assert Decimal(listed[sup["id"]]["balance_uzs"]) == Decimal("26880000.00")  # batched list = card
     assert admin.post(f"{API}/procurement/orders/{order['id']}/cancel/", {"comment": "x"},
                       format="json").status_code == 409
 
@@ -820,3 +822,17 @@ def test_units_resolve_through_the_registry(admin):
     # a used unit keeps its meaning
     r = admin.patch(f"{API}/references/uoms/{uoms['m2']['id']}/", {"ratio": "2"}, format="json")
     assert r.status_code == 409
+
+
+def test_supplier_list_queries_do_not_grow_per_row(admin):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    _supplier(admin, "Akfa Profil")
+    with CaptureQueriesContext(connection) as one:
+        assert admin.get(f"{API}/procurement/suppliers/").status_code == 200
+    for n in range(5):
+        _supplier(admin, f"Yetkazuvchi {n}", tin=f"30000000{n}")
+    with CaptureQueriesContext(connection) as six:
+        assert admin.get(f"{API}/procurement/suppliers/").json()["total"] == 6
+    assert len(six.captured_queries) == len(one.captured_queries)

@@ -2,6 +2,14 @@
 
 Newest first. Each entry: date · change-id (if any) · what · why (one line).
 
+## 2026-12-21
+- fix (no behaviour change): list pages no longer run queries per row — Yetkazib beruvchilar balances in one batch
+  (`accounting.selectors.partner_balances`, 106 → 8 queries), Pul so'rovlari "to'langan" from one prefetch (list only;
+  122 → 3), Jurnal document labels one query per document type (`document_labels`, 196 → 6 at size 200). Results
+  checked equal to the per-row code on every record of the 3-month demo data. Why: "production freezes" report;
+  profiling showed the API itself is fast (all pages < 250 ms) and the freeze is packet loss on the network route
+  from the server back to the user's ISP (server answers every SYN, ~70 % of answers never arrive).
+
 ## 2026-12-19
 - `add-quote-sheet-lines` Part C (design.md C1–C3): sales. **Variants** — a Loyiha's constructions priced in up to 4
   other profile systems side by side (total, per m², difference, what was replaced or is not priced), "Tanlash" puts

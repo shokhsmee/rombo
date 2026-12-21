@@ -236,8 +236,17 @@ def _in_request_currency(order: CashOrder, req) -> Decimal:
 
 def paid_amount(req) -> Decimal:
     """Σ posted chiqims linked to the request, in the request currency."""
-    orders = posted_orders().filter(payment_request=req, kind=OrderKind.OUT)
+    orders = getattr(req, "posted_out_orders", None)  # prefetched by list pages (paid_prefetch)
+    if orders is None:
+        orders = posted_orders().filter(payment_request=req, kind=OrderKind.OUT)
     return sum((_in_request_currency(o, req) for o in orders), ZERO)
+
+
+def paid_prefetch():
+    """Prefetch for paid_amount() on many requests: one query instead of one per row."""
+    from django.db.models import Prefetch
+
+    return Prefetch("cash_orders", posted_orders().filter(kind=OrderKind.OUT), to_attr="posted_out_orders")
 
 
 def payment_request_state(req) -> dict:

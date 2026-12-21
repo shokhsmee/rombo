@@ -230,8 +230,10 @@ class PaymentRequestViewSet(TabularMixin, ServiceModelViewSet):
     ]
 
     def get_queryset(self):
-        return PaymentRequest.objects.select_related("partner", "project", "purpose", "requested_by",
-                                                     "decided_by")
+        qs = PaymentRequest.objects.select_related("partner", "project", "purpose", "requested_by", "decided_by")
+        if self.action == "list":  # read-only rows: writes must see fresh payments, so only here
+            qs = qs.prefetch_related(selectors.paid_prefetch())
+        return qs
 
     def _respond(self, req):
         return Response(PaymentRequestSerializer(self._reload(req)).data)

@@ -53,6 +53,22 @@ def supplier_balance(client) -> dict:
         b = accsel.partner_balance(client)
     except Conflict:  # chart of accounts not seeded yet (roles unmapped): no balance, not an error
         return {"balance_uzs": ZERO, "balance_cur": None}
+    return _supplier_view(client, b)
+
+
+def supplier_balances(clients) -> dict[int, dict]:
+    """supplier_balance() for a whole page of suppliers in three queries."""
+    from apps.accounting import selectors as accsel
+    from apps.core.exceptions import Conflict
+
+    try:
+        balances = accsel.partner_balances([c.pk for c in clients])
+    except Conflict:
+        return {c.pk: {"balance_uzs": ZERO, "balance_cur": None} for c in clients}
+    return {c.pk: _supplier_view(c, balances[c.pk]) for c in clients}
+
+
+def _supplier_view(client, b) -> dict:
     # positive = we owe the supplier (6010), negative = we prepaid (4310); `net_cur` is {currency: amount}
     uzs = Decimal(b["ap"]) - Decimal(b["advance_paid"])
     cur = b.get("net_cur") or {}

@@ -174,7 +174,11 @@ class EntryViewSet(TabularMixin, mixins.ListModelMixin, mixins.RetrieveModelMixi
     def list(self, request, *args, **kwargs):
         qs = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(qs)
-        rows = [self._with_label(e) for e in page]
+        labels = selectors.document_labels((e.source_model, e.source_id) for e in page)
+        rows = []
+        for e in page:
+            e.source_label = labels.get((e.source_model, e.source_id), "")
+            rows.append(e)
         return self.get_paginated_response(EntryListSerializer(rows, many=True).data)
 
     def retrieve(self, request, *args, **kwargs):
