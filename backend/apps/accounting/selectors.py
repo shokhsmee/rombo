@@ -131,6 +131,35 @@ def partner_balance(partner) -> dict:
     }
 
 
+def partner_balances(partner_ids) -> dict[int, dict]:
+    """partner_balance() for many partners in three queries (list pages): {partner_id: same dict}."""
+    ids = [pk for pk in partner_ids if pk]
+    if not ids:
+        return {}
+    by_role = {r: resolve_account(r) for r in PARTNER_ROLES}
+    role_of = {acc.pk: role for role, acc in by_role.items()}
+    sums = {pk: dict.fromkeys(PARTNER_ROLES, ZERO) for pk in ids}
+    rows = (live_lines().filter(partner_id__in=ids, account_id__in=role_of).values("partner_id", "account_id")
+            .annotate(d=Coalesce(Sum("debit"), Value(ZERO), output_field=MONEY),
+                      c=Coalesce(Sum("credit"), Value(ZERO), output_field=MONEY)))
+    for r in rows:
+        sums[r["partner_id"]][role_of[r["account_id"]]] += r["d"] - r["c"]
+    net_cur: dict[int, dict] = {pk: {} for pk in ids}
+    cur_rows = (live_lines().filter(partner_id__in=ids, account_id__in=role_of).exclude(currency=UZS)
+                .values("partner_id", "currency")
+                .annotate(s=Sum(Case(When(debit__gt=0, then=F("amount_cur")), default=-F("amount_cur"),
+                                     output_field=MONEY))))
+    for r in cur_rows:
+        if r["s"]:
+            net_cur[r["partner_id"]][r["currency"]] = r["s"]
+    out = {}
+    for pk, s in sums.items():
+        ar, adv_r, ap, adv_p = (s["ar_customers"], -s["advance_received"], -s["ap_suppliers"], s["advance_paid"])
+        out[pk] = {"ar": ar, "advance_received": adv_r, "ap": ap, "advance_paid": adv_p,
+                   "net_uzs": ar - adv_r - ap + adv_p, "net_cur": net_cur[pk]}
+    return out
+
+
 def project_money(project) -> dict:
     """invoiced = customer invoices on the Loyiha (debits on ar_customers); paid = what the client has
     paid (credits on ar + advances received − advances applied); debt = invoiced − paid."""
@@ -243,6 +272,31 @@ def document_label(source_model: str, source_id: int | None) -> str:
         return f"{model._meta.verbose_name} #{source_id}"
     code = getattr(obj, "code", None)
     return f"{model._meta.verbose_name} {code or f'#{source_id}'}"
+
+
+def document_labels(refs) -> dict[tuple[str, int], str]:
+    """document_label() for many (source_model, source_id) pairs: one query per model, not per row."""
+    wanted: dict[str, set[int]] = {}
+    for model_name, pk in refs:
+        if model_name and pk:
+            wanted.setdefault(model_name, set()).add(pk)
+    out: dict[tuple[str, int], str] = {}
+    for model_name, pks in wanted.items():
+        try:
+            model = apps.get_model(model_name)
+        except LookupError:
+            out.update({(model_name, pk): model_name for pk in pks})
+            continue
+        has_code = any(f.name == "code" for f in model._meta.concrete_fields)
+        found = dict(model._base_manager.filter(pk__in=pks).values_list("pk", "code" if has_code else "pk"))
+        name = model._meta.verbose_name
+        for pk in pks:
+            if pk not in found:
+                out[(model_name, pk)] = f"{name} #{pk}"
+            else:
+                code = found[pk] if has_code else None
+                out[(model_name, pk)] = f"{name} {code or f'#{pk}'}"
+    return out
 
 
 def reconciliation(partner, date_from, date_to) -> dict:

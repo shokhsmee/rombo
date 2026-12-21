@@ -392,7 +392,11 @@ class SupplierSerializer(serializers.ModelSerializer):
     def _balance(self, obj) -> dict:
         cache = self.context.setdefault("_balances", {})
         if obj.pk not in cache:
-            cache[obj.pk] = selectors.supplier_balance(obj)
+            rows = getattr(self.parent, "instance", None)
+            if rows is not None and not isinstance(rows, Client):  # a list page: one batch for every row
+                cache.update(selectors.supplier_balances(list(rows)))
+            if obj.pk not in cache:
+                cache[obj.pk] = selectors.supplier_balance(obj)
         return cache[obj.pk]
 
     def get_balance_uzs(self, obj) -> str:
